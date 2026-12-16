@@ -1,0 +1,72 @@
+{
+  "name": "road-twin-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Road Twin: desktop digital twin of the ITS road network",
+  "type": "module",
+  "main": "main.mjs",
+  "author": "Road Twin",
+  "scripts": {
+    "setup": "node scripts/setup-cesium.mjs && node scripts/build-renderer.mjs",
+    "start": "electron .",
+    "start:uncapped": "electron . --uncapped",
+    "test": "node tests/engine.test.mjs",
+    "smoke": "electron . --smoke --disable-gpu",
+    "dist": "npm run setup && electron-builder",
+    "test:viewer": "node tests/viewer.test.mjs desktop && node tests/viewer.test.mjs desktop-key && node tests/viewer.test.mjs web",
+    "test:tiles": "sh tests/tile-test/run.sh"
+  },
+  "devDependencies": {
+    "cesium": "1.124.0",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0",
+    "jsdom": "^25.0.0"
+  },
+  "build": {
+    "appId": "id.ac.its.roadtwin",
+    "productName": "Road Twin",
+    "files": [
+      "main.mjs",
+      "tiles.mjs",
+      "preload.cjs",
+      "sim/**",
+      "shared/**",
+      "renderer/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "sim/**",
+      "shared/**",
+      "renderer/**"
+    ],
+    "extraResources": [
+      {
+        "from": "data",
+        "to": "data"
+      },
+      {
+        "from": "models",
+        "to": "models"
+      },
+      {
+        "from": "private",
+        "to": "private"
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Science"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.education"
+    }
+  }
+}
