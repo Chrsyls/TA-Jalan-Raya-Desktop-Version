@@ -12,6 +12,7 @@ for (const r of reg) {
 }
 const attacker = crypto.generateKeyPairSync('ed25519');
 const seq = {}, last = {}, prev = {}; let thr = 25; const attacks = [];
+const isolated = new Set();
 reg.forEach(r => { seq[r.sid] = 0; last[r.sid] = 0; });
 
 const canon = m => [m.sid, m.seg, m.seq, m.lon.toFixed(6), m.lat.toFixed(6), m.v.toFixed(3), m.vol, m.spd, m.iri.toFixed(2)].join('|');
@@ -19,7 +20,8 @@ const meters = (lon1, lat1, lon2, lat2) => Math.hypot((lon1 - lon2) * 111320 * M
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 const sign = (m, key) => crypto.sign(null, Buffer.from(canon(m)), key);
 
-function verify(m) {
+function verify(m, idx) {
+  if (isolated.has(idx)) return 6; // Quarantined by operator / Agentic AI
   const r = byId[m.sid]; if (!r) return 1;
   if (!crypto.verify(null, Buffer.from(canon(m)), pub[m.sid], m.sig)) return 2;
   if (m.seq <= last[m.sid]) return 3;
@@ -27,12 +29,26 @@ function verify(m) {
   if (m.seg !== r.seg) return 5;
   last[m.sid] = m.seq; return 0;
 }
+
 function forge(m, atk, r) {
-  if (atk === 1) { m.lat += .002; m.v = 1.8; return m; }
-  if (atk === 4) return prev[m.sid] ?? (m.lat += .002, m.v = 1.8, m);
+  // P1: Unsigned / tampered payload without re-signing
+  if (atk === 1) { m.lat += .002; m.v = 1.85; return m; }
+  // P4: Replay old signed packet
+  if (atk === 4) return prev[m.sid] ?? (m.lat += .002, m.v = 1.85, m);
+  // P2: GPS Spoofing / Location shift with valid key
   if (atk === 2) { const d = 15 + Math.random() * 105, a = Math.random() * 6.283; m.lat += d * Math.sin(a) / 110574; m.lon += d * Math.cos(a) / 111320; }
+  // P3: Rogue / Unknown Node ID signed by attacker key
   if (atk === 3) m.sid = 'X-901';
+  // P5: Cross-segment splice
   if (atk === 5) m.seg = reg[(r.i + 7) % reg.length].seg;
+  // P6: Insider Telemetry Poisoning (valid signature & location, false extreme vibration/IRI/speed)
+  if (atk === 6) {
+    m.v = +(1.65 + Math.random() * 0.75).toFixed(3);
+    m.iri = +(Math.min(4.8, m.iri + 1.45)).toFixed(2);
+    m.spd = Math.max(4, Math.round(m.spd * 0.25));
+    m.sig = sign(m, priv[r.sid]);
+    return m;
+  }
   m.v = 1.8; m.sig = sign(m, atk === 3 ? attacker.privateKey : priv[r.sid]);
   return m;
 }
@@ -46,20 +62,21 @@ function processBatch(readings) {
     m.sig = sign(m, priv[sid]);
     const q = attacks.findIndex(a => a.idx === i); let atk = 0, msg = m;
     if (q >= 0) { atk = attacks[q].atk; attacks.splice(q, 1); msg = forge({ ...m }, atk, r); } else prev[sid] = { ...m };
-    const code = verify(msg), reg2 = byId[msg.sid], dist = reg2 ? Math.round(meters(msg.lon, msg.lat, reg2.lon, reg2.lat)) : 0;
-    const row = [i, +msg.v.toFixed(3), msg.vol, code, msg.spd, dist, atk, iri, nhpci, skorR, isRw];
+    const code = verify(msg, i), reg2 = byId[msg.sid], dist = reg2 ? Math.round(meters(msg.lon, msg.lat, reg2.lon, reg2.lat)) : 0;
+    const row = [i, +msg.v.toFixed(3), msg.vol, code, msg.spd, dist, atk, +msg.iri.toFixed(2), nhpci, skorR, isRw];
     if (code || atk) row.push(+msg.lon.toFixed(6), +msg.lat.toFixed(6));
     rows.push(row);
   }
   return { rows, ms: Number(process.hrtime.bigint() - t0) / 1e6, n: readings.length };
 }
+
 function bench(count) {
   let ok = 0;
   for (let k = 0; k < count; k++) {
     const r = reg[k % reg.length];
     const m = { sid: r.sid, seg: r.seg, seq: ++seq[r.sid], lon: r.lon, lat: r.lat, v: .4, vol: 3, spd: 20, iri: r.ltpp?.iri ?? 1.2 };
     m.sig = sign(m, priv[r.sid]);
-    if (verify(m) === 0) ok++;
+    if (verify(m, r.i) === 0) ok++;
   }
   return ok;
 }
@@ -69,5 +86,14 @@ parentPort.on('message', m => {
   else if (m.type === 'bench') parentPort.postMessage({ id: m.id, ok: bench(m.count) });
   else if (m.type === 'thr') thr = m.thr;
   else if (m.type === 'attack') attacks.push({ atk: +m.attack.slice(1), idx: m.idx });
+  else if (m.type === 'isolate') {
+    if (m.isolated) isolated.add(m.idx);
+    else isolated.delete(m.idx);
+  }
+  else if (m.type === 'reset') {
+    attacks.length = 0;
+    isolated.clear();
+    reg.forEach(r => { seq[r.sid] = 0; last[r.sid] = 0; delete prev[r.sid]; });
+  }
 });
 parentPort.postMessage({ id: 0, type: 'ready' });

@@ -26,6 +26,62 @@ const STN = [null, ['At red light', 'bad'], ['Parked', 'slow'], ['At bus stop', 
 const COV_OK = C.Color.fromCssColorString(ACC).withAlpha(.14), COV_BAD = C.Color.fromCssColorString('#ff5d6c').withAlpha(.24), COV_ISO = C.Color.fromCssColorString('#94a3b8').withAlpha(.14);
 const tok = import.meta.env.VITE_CESIUM_ION_TOKEN; if (tok) C.Ion.defaultAccessToken = tok;
 
+// Region of Interest (ROI) sesuai area screenshot: ITS - Univ. Hang Tuah - Wisma Permai - Keputih
+const ROI_BBOX = {
+  minLon: 112.7825, // Batas Barat (Jl. MERR / Kertajaya Indah)
+  maxLon: 112.8055, // Batas Timur (Keputih / Kejawan Putih Tambak)
+  minLat: -7.2915,  // Batas Selatan (Jl. Arif Rahman Hakim / Univ. Hang Tuah)
+  maxLat: -7.2725   // Batas Utara (Jl. Wisma Permai / Jl. Kalisari Damen)
+};
+
+function clipNetworkToRoi(packed, reg) {
+  // Decode terlebih dahulu agar koordinat [lon, lat] (g.c) dan atribut g.hw sudah terurai dengan benar
+  const decoded = decodeSegments(packed);
+  const inBox = ([lon, lat]) =>
+    lon >= ROI_BBOX.minLon && lon <= ROI_BBOX.maxLon &&
+    lat >= ROI_BBOX.minLat && lat <= ROI_BBOX.maxLat;
+
+  const filtered = decoded.filter(g => Array.isArray(g?.c) && g.c.some(inBox));
+  // Fallback ke decoded penuh jika ternyata tidak ada titik yang cocok dengan BBOX
+  const activeList = filtered.length > 0 ? filtered : decoded;
+
+  // Bangun ulang index 0..N-1 dengan menjaga struktur objek segmen asli
+  const reindexed = activeList.map((g, idx) => ({ ...g, idx }));
+  const net = new Net(reindexed);
+  const segs = net.seg;
+
+  if (!segs.length) return net;
+
+  // Prioritaskan 40 koridor utama terpanjang di dalam ROI untuk menampung ke-40 sensor + dataset LTPP
+  const hwWeight = { primary: 4, secondary: 3, tertiary: 2, primary_link: 2, secondary_link: 2 };
+  const candidates = [...segs]
+    .sort((a, b) => ((hwWeight[b.hw] ?? 1) * 1000 + (b.len || 0)) - ((hwWeight[a.hw] ?? 1) * 1000 + (a.len || 0)));
+
+  const chosen = candidates.slice(0, Math.min(reg.length, candidates.length));
+
+  reg.forEach((r, idx) => {
+    const targetSeg = chosen[idx % chosen.length];
+    if (!targetSeg) return;
+
+    const mid = [0, 0];
+    net.pos(targetSeg.idx, (targetSeg.len || 10) * 0.5, 1, mid);
+
+    r.seg_idx = targetSeg.idx;
+    r.seg = targetSeg.id;
+    r.lon = Number(mid[0].toFixed(6));
+    r.lat = Number(mid[1].toFixed(6));
+
+    if (r.ltpp) {
+      targetSeg.iri = r.ltpp.iri;
+      targetSeg.sp = r.ltpp.batas_kecepatan_kmh || targetSeg.sp;
+      targetSeg.ltpp = r.ltpp;
+      targetSeg.ltpp_id = r.ltpp_id;
+    }
+  });
+
+  return net;
+}
+
 const CARTO = '© OpenStreetMap contributors © CARTO', BASES = {
   osm: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maximumLevel: 19, credit: '© OpenStreetMap contributors' },
   voyager: { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', carto: true, maximumLevel: 19, credit: CARTO },
@@ -52,7 +108,6 @@ async function loadPacked() {
   return (await fetch(url)).json();
 }
 
-// Helper: Generate procedural canvas texture for 3D Billboards based on LTPP land use (tata_guna_lahan)
 const AD_THEMES = {
   industri: [
     { bg: '#0f172a', fg: '#38bdf8', title: 'ITS LOGISTICS HUB', sub: 'Heavy Fleet & Industrial Corridor' },
@@ -103,9 +158,9 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
 (async () => {
   const [packed, reg] = await Promise.all([loadPacked(), fetch('/api/sensors').then(r => r.json())]);
   if (desktop) { desktopInfo = await desktop.sysInfo(); if (desktopInfo.ionToken) C.Ion.defaultAccessToken = desktopInfo.ionToken; setHardware({ ...desktopInfo, ...desktop.config }); }
-  const net = new Net(decodeSegments(packed)), segs = net.seg, tmp = [0, 0], SC = new C.Cartesian3(), SP = new C.Cartesian2();
+  const net = clipNetworkToRoi(packed, reg), segs = net.seg, tmp = [0, 0], SC = new C.Cartesian3(), SP = new C.Cartesian2();
 
-  // Bind 40 LTPP secondary/synthetic attributes directly to road segments
+  // Bind 40 LTPP attributes directly to road segments
   const sensorBySeg = new Map();
   for (const r of reg) {
     sensorBySeg.set(r.seg_idx, r);
@@ -117,9 +172,9 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     }
   }
 
-  let layer = 'iri', counts = new Map(), speedBy = new Map(), src = 'none', localTimer = null, sim = null, rain = 0, scale = 4, near = false, h0 = 0;
+  let layer = 'iri', counts = new Map(), speedBy = new Map(), src = 'none', localTimer = null, vehOnlyTimer = null, sim = null, rain = 0, scale = 4, near = false, h0 = 0;
   let roads = null, roadMode = 'fast', qName = 'medium', auto = true, follow = null, frameN = 0, bld = null, vehPrim = null, lastBuild = 0, boxN = 0, modelN = 0, useModels = true, faceOff = 0, fps = 0;
-  let lastPre = 0, lastEff = 1, thr = 25, lc = null, lcReady = false, vmsServer = 0, lastTarget = 0, lastFrameAt = 0, poseDirty = false, lastRejAt = 0, idleMode = false, simT = 0, simK = 1, simSpeed = 1, sel = null, trail = [], trailOn = true, lastTrail = 0, hour = 12, playing = false, profileOn = false, baseN = +(Q.get('n') || 300), lastSent = baseN, brightness = 1, sat = null, tab = 'crypto', unread = 0;
+  let lastPre = 0, lastEff = 1, thr = 25, lc = null, lcReady = false, vmsServer = 0, latestGameState = null, lastTarget = 0, lastFrameAt = 0, lastServerVehAt = 0, poseDirty = false, lastRejAt = 0, idleMode = false, simT = 0, simK = 1, simSpeed = 1, sel = null, trail = [], trailOn = true, lastTrail = 0, hour = 12, playing = false, profileOn = false, baseN = +(Q.get('n') || 300), lastSent = baseN, brightness = 1, sat = null, tab = 'game', unread = 0;
   const show = { bike: true, car: true, bus: true }, events = [], cong = new Set(), spdHist = [], conHist = [];
   const [w, s, e, n] = segs.reduce((b, g) => g.c.reduce((q, [x, y]) => [Math.min(q[0], x), Math.min(q[1], y), Math.max(q[2], x), Math.max(q[3], y)], b), [180, 90, -180, -90]);
   const cx = reg.reduce((a, r) => a + r.lon, 0) / reg.length, cy = reg.reduce((a, r) => a + r.lat, 0) / reg.length;
@@ -136,12 +191,13 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   const lastB = new Array(segs.length);
   function buildRoads(mode) {
     if (roads) { (roads._ground ? scene.groundPrimitives : scene.primitives).remove(roads); roads = null; }
+    if (!segs.length) return;
     const draped = mode === 'draped';
     const geometryInstances = segs.map((p, i) => {
       lastB[i] = bucket(p);
       return new C.GeometryInstance({ id: p.id, attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(RAMP[lastB[i]]) },
-        geometry: draped ? new C.GroundPolylineGeometry({ positions: C.Cartesian3.fromDegreesArray(p.c.flat()), width: WIDTH[p.hw] ?? 6 })
-          : new C.PolylineGeometry({ positions: C.Cartesian3.fromDegreesArrayHeights(p.c.flatMap(([x, y]) => [x, y, h0 + 1.5])), width: PX[p.hw] ?? 2, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT, arcType: C.ArcType.NONE }) });
+        geometry: draped ? new C.GroundPolylineGeometry({ positions: C.Cartesian3.fromDegreesArray(p.c.flat()), width: WIDTH[p?.hw] ?? 6 })
+          : new C.PolylineGeometry({ positions: C.Cartesian3.fromDegreesArrayHeights(p.c.flatMap(([x, y]) => [x, y, h0 + 1.5])), width: PX[p?.hw] ?? 2, vertexFormat: C.PolylineColorAppearance.VERTEX_FORMAT, arcType: C.ArcType.NONE }) });
     });
     roads = draped ? scene.groundPrimitives.add(new C.GroundPolylinePrimitive({ geometryInstances, appearance: new C.PolylineColorAppearance(), releaseGeometryInstances: false, classificationType: C.ClassificationType.TERRAIN }))
       : scene.primitives.add(new C.Primitive({ geometryInstances, appearance: new C.PolylineColorAppearance(), releaseGeometryInstances: false, asynchronous: true }));
@@ -150,7 +206,7 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   let needFull = false;
   const recolor = (full, prev) => {
     if (!roads?.ready) { needFull = true; return; } if (needFull) { full = true; needFull = false; } if (layer === 'iri' && !full) return;
-    const upd = i => { const p = segs[i], b = bucket(p); if (b !== lastB[i]) { lastB[i] = b; roads.getGeometryInstanceAttributes(p.id).color = ATTR[b]; } };
+    const upd = i => { const p = segs[i]; if (!p) return; const b = bucket(p); if (b !== lastB[i]) { lastB[i] = b; roads.getGeometryInstanceAttributes(p.id).color = ATTR[b]; } };
     if (full) for (let i = 0; i < segs.length; i++) upd(i); else { counts.forEach((_, i) => upd(i)); prev?.forEach((_, i) => { if (!counts.has(i)) upd(i); }); }
   };
   const LEG = { iri: 'IRI 0.5 to 3.0 m/km (40 LTPP segments)', den: '0 to 25 vehicles per km per lane', spd: 'Free flow to 40% of the speed limit' };
@@ -194,13 +250,20 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
       p.cylinder.material = code === 6 ? C.Color.DARKSLATEGRAY : code !== 0 ? C.Color.RED : isRw ? C.Color.ORANGE : C.Color.LIME;
       p.ellipse.material = code === 6 ? COV_ISO : code === 0 ? COV_OK : COV_BAD;
     });
-    if (lc?.orchestrator) setGameHud(lc.orchestrator.getGameState());
+    if (lc?.orchestrator) {
+      latestGameState = lc.orchestrator.getGameState();
+      if (tab === 'game') setGameHud(latestGameState);
+    } else if (latestGameState && tab === 'game') {
+      setGameHud(latestGameState);
+    }
   };
 
   // ---- 2b. Procedural 3D Generation: Roadwork Zones & 3D Billboards
   const t1 = [0, 0], t2 = [0, 0];
   const roadHeading = (seg, s, dir) => {
-    const L = segs[seg].len, s0 = Math.max(0, Math.min(s, L - 1.5)); net.pos(seg, s0, dir, t1); net.pos(seg, Math.min(L, s0 + 1.5), dir, t2);
+    const g = segs[seg];
+    if (!g) return 0;
+    const L = g.len, s0 = Math.max(0, Math.min(s, L - 1.5)); net.pos(seg, s0, dir, t1); net.pos(seg, Math.min(L, s0 + 1.5), dir, t2);
     const dx = (t2[0] - t1[0]) * Math.cos(t1[1] * Math.PI / 180), dy = t2[1] - t1[1]; return dx || dy ? Math.atan2(dx, dy) - Math.PI / 2 : 0;
   };
 
@@ -290,7 +353,7 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
         net.pos(r.seg_idx, sDist, 1, pPos);
         const hd = roadHeading(r.seg_idx, sDist, 1);
         const side = (idx + b) % 2 === 0 ? 1 : -1;
-        const curbOffset = ((WIDTH[g.hw] ?? 8) / 2 + 3.2) * side;
+        const curbOffset = ((WIDTH[g?.hw] ?? 8) / 2 + 3.2) * side;
         const bx = pPos[0] + Math.sin(hd) * curbOffset / MX;
         const by = pPos[1] + Math.cos(hd) * curbOffset / MY;
         const posGround = C.Cartesian3.fromDegrees(bx, by, h0);
@@ -329,7 +392,7 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   $('#swProcRw').onchange = ev => { showProcRw = ev.target.checked; rwEntities.forEach(list => list.forEach(ent => { ent.show = showProcRw; })); };
   $('#swProcBb').onchange = ev => { showProcBb = ev.target.checked; bbEntities.forEach(ent => { ent.show = showProcBb; }); };
 
-  // ---- 2c. Cryptospatial proofs & Serious Game Controls
+  // ---- 2c. Cryptospatial Proofs (Tab: Crypto) & Serious Game Data Collection (Tab: Game)
   const proofPts = scene.primitives.add(new C.PointPrimitiveCollection()), proofLines = scene.primitives.add(new C.PolylineCollection()), proofs = [];
   const RED = C.Color.fromCssColorString('#ff5d6c'), AMBER = C.Color.fromCssColorString('#ffb020'), M_RED = C.Material.fromType('Color', { color: RED }), M_AMBER = C.Material.fromType('Color', { color: AMBER });
   const dropProof = q => { proofPts.remove(q.pt); proofLines.remove(q.line); };
@@ -340,63 +403,91 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   }
   const anchorOf = i => { const b = Math.floor(Date.now() / 10000), h = hash(reg[i].i * 7919 + b).toString(16).padStart(8, '0'); return Date.now() % 10000 < 4000 ? `confirming batch ${b % 100000}…` : `anchored · bafy…${h.slice(0, 6)}`; };
   const cryptoTarget = () => sel?.t === 'sen' ? sel.i : lastTarget;
+
+  // UI Crypto Panel (Khusus Verifikasi Kriptospasial)
   const cryptoPanel = () => {
     if (sel?.t === 'sen') lastTarget = sel.i;
     setCrypto({ acc: ok, rej, genuine: cs.genuine, genuineRej: cs.genuineRej, vms: lc ? lc.vms : (vmsServer || null), atk: cs.atk, target: reg[cryptoTarget()].sid, thr });
-    if (lc?.orchestrator) setGameHud(lc.orchestrator.getGameState());
   };
 
-  $('#catk').addEventListener('click', ev => {
+  // UI Game / Data Collection Panel (Terpisah dari Crypto)
+  const gamePanel = () => {
+    if (sel?.t === 'sen') lastTarget = sel.i;
+    if (lc?.orchestrator) {
+      latestGameState = lc.orchestrator.getGameState();
+    }
+    if (latestGameState) {
+      setGameHud({ ...latestGameState, targetSid: reg[cryptoTarget()]?.sid });
+    }
+  };
+
+  $('#catk')?.addEventListener('click', ev => {
     const p = ev.target.closest('[data-atk]')?.dataset.atk; if (!p) return; const i = cryptoTarget();
     if (lc) lc.attacks.push([p, i]); else control({ attack: p, sensor: i });
     pushEvent('ok', `${p} manually queued for ${reg[i].sid}`);
   });
 
-  // Serious Game UI Bindings
-  $('#swRandAtk').onchange = ev => {
-    if (lc?.orchestrator) lc.orchestrator.enabled = ev.target.checked;
-    else control({ randomAttacks: ev.target.checked });
-    pushEvent('ok', ev.target.checked ? 'Random Events P1–P6 enabled' : 'Random Events P1–P6 paused');
-  };
+  // Serious Game & Dataset Controls (Terpisah di #tab-game)
+  if ($('#swRandAtk')) {
+    $('#swRandAtk').onchange = ev => {
+      if (lc?.orchestrator) lc.orchestrator.enabled = ev.target.checked;
+      else control({ randomAttacks: ev.target.checked });
+      pushEvent('ok', ev.target.checked ? 'Random Events P1–P6 enabled' : 'Random Events P1–P6 paused');
+    };
+  }
 
-  $('#btnIsolateTarget').onclick = () => {
-    const i = cryptoTarget();
-    if (lc?.orchestrator) {
-      const nowIso = lc.orchestrator.toggleIsolateSensor(i);
-      poleKey[i] = ''; // Force visual refresh on Cesium pole
-      pushEvent(nowIso ? 'warn' : 'ok', nowIso ? `Operator isolated sensor ${reg[i].sid}` : `Operator restored sensor ${reg[i].sid}`, reg[i].lon, reg[i].lat);
-      cryptoPanel();
-    } else {
-      control({ toggleIsolate: i });
-    }
-  };
+  if ($('#btnIsolateTarget')) {
+    $('#btnIsolateTarget').onclick = () => {
+      const i = cryptoTarget();
+      poleKey[i] = '';
+      if (lc?.orchestrator) {
+        const nowIso = lc.orchestrator.toggleIsolateSensor(i);
+        pushEvent(nowIso ? 'warn' : 'ok', nowIso ? `Operator isolated sensor ${reg[i].sid}` : `Operator restored sensor ${reg[i].sid}`, reg[i].lon, reg[i].lat);
+        gamePanel();
+      } else {
+        control({ toggleIsolate: i });
+        pushEvent('warn', `Toggled quarantine on sensor ${reg[i].sid}`, reg[i].lon, reg[i].lat);
+      }
+    };
+  }
 
-  $('#btnExportDataset').onclick = () => {
-    if (!lc?.orchestrator) return say('Dataset export available in local simulation mode.');
-    const csv = lc.orchestrator.exportDatasetCSV();
-    if (!csv) return say('No sensor records collected yet.');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = `ltpp-serious-game-seed${lc.orchestrator.seed}-${Date.now()}.csv`;
-    a.click();
-    pushEvent('ok', `Exported ${lc.orchestrator.datasetLogs.length} labeled sensor rows to CSV`);
-  };
+  if ($('#btnExportDataset')) {
+    $('#btnExportDataset').onclick = () => {
+      if (lc?.orchestrator) {
+        const csv = lc.orchestrator.exportDatasetCSV();
+        if (!csv) return say('No sensor records collected yet.');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = `ltpp-serious-game-seed${lc.orchestrator.seed}-${Date.now()}.csv`;
+        a.click();
+        pushEvent('ok', `Exported ${lc.orchestrator.datasetLogs.length} labeled sensor rows to CSV`);
+      } else {
+        control({ exportDataset: true });
+        say('Exporting dataset CSV & trajectory JSONL to data/exports/…');
+      }
+    };
+  }
 
-  $('#btnResetMission').onclick = () => {
-    const newSeed = Math.max(1, Number($('#sgSeed').value) || 42);
-    ok = 0; rej = 0; cs.genuine = 0; cs.genuineRej = 0;
-    Object.values(cs.atk).forEach(a => { a.sent = 0; a.det = 0; });
-    poleKey.length = 0;
-    if (lc?.orchestrator) {
-      lc.attacks.length = 0;
-      lc.orchestrator.reset(newSeed);
-    }
-    cryptoPanel();
-    pushEvent('ok', `Serious Game mission reset (Seed=${newSeed})`);
-    say(`Mission reset with Seed=${newSeed}`);
-  };
+  if ($('#btnResetMission')) {
+    $('#btnResetMission').onclick = () => {
+      const newSeed = Math.max(1, Number($('#sgSeed')?.value) || 42);
+      ok = 0; rej = 0; cs.genuine = 0; cs.genuineRej = 0;
+      Object.values(cs.atk).forEach(a => { a.sent = 0; a.det = 0; });
+      poleKey.length = 0;
+      if (lc?.orchestrator) {
+        lc.attacks.length = 0;
+        lc.orchestrator.reset(newSeed);
+        gamePanel();
+        cryptoPanel();
+      } else {
+        control({ resetMission: { seed: newSeed } });
+      }
+      pushEvent('ok', `Serious Game mission reset (Seed=${newSeed})`);
+      say(`Mission reset with Seed=${newSeed}`);
+    };
+  }
 
-  $('#sgAlerts').addEventListener('click', ev => {
+  $('#sgAlerts')?.addEventListener('click', ev => {
     const item = ev.target.closest('.ev');
     if (!item) return;
     const idx = Number(item.dataset.idx);
@@ -414,12 +505,13 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   const effScale = camH => Math.max(1, Math.min(scale, Math.round(camH / 300)));
   const dims = (k, sc) => new C.Cartesian3(...KIND[k].d.map(x => x * sc)), geoCache = {};
   const boxGeo = (k, sc) => geoCache[k + sc] ??= C.BoxGeometry.fromDimensions({ dimensions: dims(k, sc), vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT });
-  const lateral = (seg, st) => st === 2 ? (segs[seg].ow ? CURB_ONE : CURB_TWO) : segs[seg].ow ? 0 : LANE_OFF;
+  const lateral = (seg, st) => { const g = segs[seg]; if (!g) return 0; return st === 2 ? (g.ow ? CURB_ONE : CURB_TWO) : g.ow ? 0 : LANE_OFF; };
   const colors = Object.fromEntries(Object.entries(KIND).map(([k, x]) => [k, C.Color.fromCssColorString(x.c)]));
   const farPts = scene.primitives.add(new C.PointPrimitiveCollection()), veh = new Map();
   const applyVehicles = rows => {
     const now = performance.now(); if (simK !== 0) lastFrameAt = now;
     const one = (id, seg, s10, dir, st) => {
+      if (!segs[seg]) return;
       net.pos(seg, s10 / 10, dir, tmp);
       let v = veh.get(id);
       if (!v) { const k = kindOf(id); v = { id, k, hd: roadHeading(seg, s10 / 10, dir) ?? 0, off: lateral(seg, st), offT: lateral(seg, st), px: tmp[0], py: tmp[1], ax: tmp[0], ay: tmp[1], bx: tmp[0], by: tmp[1], cx: tmp[0], cy: tmp[1], t: now, born: now, seg, s: s10 / 10, dir, sp: segs[seg].sp / 3.6, st, dist: 0, boxed: false, p: farPts.add({ pixelSize: 8, outlineWidth: 1.5, outlineColor: C.Color.WHITE, color: colors[k], show: show[k] }) }; veh.set(id, v); return; }
@@ -519,14 +611,14 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     if (sel.t === 'veh') {
       const v = veh.get(sel.id); if (!v) return null; const g = segs[v.seg], kmh = v.sp * 3.6, secs = (now - v.born) / 1000, deg = ((v.hd + Math.PI / 2) * 180 / Math.PI + 360) % 360, rem = v.dir > 0 ? g.len - v.s : v.s;
       const st = STN[v.st] ?? (kmh < .35 * g.sp ? ['Congested', 'bad'] : kmh < .7 * g.sp ? ['Slow', 'slow'] : ['Free flow', '']);
-      return { big: kmh.toFixed(0), st, bar: Math.min(100, kmh / (g.sp * 1.3) * 100), rows: [['road', 'Road', g.name || g.hw.replace('_', ' ')], ['seg', 'Segment', `${g.id}${g.ltpp_id ? ` (LTPP ${g.ltpp_id})` : ''} · limit ${g.sp} km/h`], ['hd', 'Heading', `${HEAD[Math.round(deg / 45) % 8]} ${deg.toFixed(0)}°`],
+      return { big: kmh.toFixed(0), st, bar: Math.min(100, kmh / (g.sp * 1.3) * 100), rows: [['road', 'Road', g.name || (g.hw ?? 'road').replace('_', ' ')], ['seg', 'Segment', `${g.id}${g.ltpp_id ? ` (LTPP ${g.ltpp_id})` : ''} · limit ${g.sp} km/h`], ['hd', 'Heading', `${HEAD[Math.round(deg / 45) % 8]} ${deg.toFixed(0)}°`],
         ['load', 'Road load', `${((counts.get(v.seg) ?? 1) / g.len * 1000 / g.lanes).toFixed(1)} veh/km/lane`], ['eta', 'End of segment', `${(rem / Math.max(v.sp, .5)).toFixed(0)} s (${rem.toFixed(0)} m)`],
         ['trip', 'Trip', `${(v.dist / 1000).toFixed(2)} km in ${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`], ['avg', 'Trip average', secs > 3 ? `${(v.dist / secs * 3.6).toFixed(0)} km/h` : '–'],
         ['pos', 'Position', `${v.cy.toFixed(5)}, ${v.cx.toFixed(5)}`]] };
     }
     if (sel.t === 'seg') {
-      const g = segs[sel.idx], c = counts.get(g.idx) ?? 0, m = speedBy.get(g.idx), sn = reg.find(r => r.seg_idx === g.idx), l = sn && last[sn.i], gr = grade(g.iri), ltpp = sn?.ltpp;
-      const rows = [['cls', 'Class', `${g.hw.replace('_', ' ')}${g.ow ? ', one-way' : ''}`], ['len', 'Length', `${g.len.toFixed(0)} m · ${g.lanes} lane${g.lanes > 1 ? 's' : ''}`], ['lim', 'Speed limit', `${g.sp} km/h`], ['iri', 'Roughness (IRI)', `${g.iri.toFixed(2)} m/km`],
+      const g = segs[sel.idx]; if (!g) return null; const c = counts.get(g.idx) ?? 0, m = speedBy.get(g.idx), sn = reg.find(r => r.seg_idx === g.idx), l = sn && last[sn.i], gr = grade(g.iri), ltpp = sn?.ltpp;
+      const rows = [['cls', 'Class', `${(g.hw ?? 'road').replace('_', ' ')}${g.ow ? ', one-way' : ''}`], ['len', 'Length', `${g.len.toFixed(0)} m · ${g.lanes} lane${g.lanes > 1 ? 's' : ''}`], ['lim', 'Speed limit', `${g.sp} km/h`], ['iri', 'Roughness (IRI)', `${g.iri.toFixed(2)} m/km`],
         ['veh', 'Vehicles now', `${c} (${(c / g.len * 1000 / g.lanes).toFixed(1)} per km per lane)`], ['mean', 'Mean speed', m === undefined ? '–' : `${(m * 3.6).toFixed(0)} km/h`],
         ['sen', 'Virtual Sensor', sn ? `${sn.sid} · LTPP ${sn.ltpp_id}${l ? ` · ${CODES[l.code]}` : ''}` : 'unmonitored segment']];
       if (ltpp) {
@@ -565,8 +657,12 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   function select(s) {
     sel = s; trail = []; trailLine.show = false; segLine.show = false;
     if (!s || s.t !== 'veh') { follow = null; viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); }
-    if (s?.t === 'seg') { segLine.positions = C.Cartesian3.fromDegreesArrayHeights(segs[s.idx].c.flatMap(([x, y]) => [x, y, h0 + 3])); segLine.show = true; }
-    if (s?.t === 'sen' && tab === 'crypto') cryptoPanel();
+    if (s?.t === 'seg' && segs[s.idx]) { segLine.positions = C.Cartesian3.fromDegreesArrayHeights(segs[s.idx].c.flatMap(([x, y]) => [x, y, h0 + 3])); segLine.show = true; }
+    if (s?.t === 'sen') {
+      lastTarget = s.i;
+      if (tab === 'crypto') cryptoPanel();
+      if (tab === 'game') gamePanel();
+    }
     renderCard(); scene.requestRender();
   }
   $('#card').addEventListener('click', ev => {
@@ -574,7 +670,7 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     if (a === 'close') select(null);
     else if (a === 'trail') { trailOn = !trailOn; ev.target.classList.toggle('on', trailOn); }
     else if (a === 'follow') { follow = follow === sel.id ? null : sel.id; if (follow === null) viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); ev.target.textContent = follow === null ? 'Follow' : 'Stop following'; }
-    else if (a === 'isolate' && sel.t === 'sen') { $('#btnIsolateTarget').click(); }
+    else if (a === 'isolate' && sel.t === 'sen') { $('#btnIsolateTarget')?.click(); }
     else if (a === 'roadwork') {
       const idx = sel.t === 'sen' ? sel.i : reg.findIndex(r => r.seg_idx === sel.idx);
       if (idx >= 0) {
@@ -593,7 +689,8 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     const o = scene.pick(ev.position)?.id, key = typeof o === 'string' ? o : o?.id;
     if (typeof key === 'string') {
       if (key.startsWith('sensor:')) return select({ t: 'sen', i: +key.slice(7) });
-      if (key.startsWith('S-')) return select({ t: 'seg', idx: +key.slice(2) - 1 });
+      const segIdx = segs.findIndex(g => g.id === key);
+      if (segIdx >= 0) return select({ t: 'seg', idx: segIdx });
     }
     select(null);
   }, C.ScreenSpaceEventType.LEFT_CLICK);
@@ -609,11 +706,17 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   $('#events').addEventListener('click', ev => { const x = events[+ev.target.closest('.ev')?.dataset.i]; if (x?.lon !== undefined) flyTo(x.lon, x.lat, 700); });
   $('#evClear').onclick = () => { events.length = 0; renderEvents(); };
   $('#evCsv').onclick = () => { const csv = 'time,level,text\n' + events.map(x => `${new Date(x.t).toISOString()},${x.lvl},"${x.text.replace(/"/g, '""')}"`).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'road-twin-events.csv'; a.click(); };
-  document.addEventListener('twin:tab', ev => { tab = ev.detail; if (tab === 'events') { unread = 0; $('#bd').hidden = true; } });
+  document.addEventListener('twin:tab', ev => {
+    tab = ev.detail;
+    if (tab === 'events') { unread = 0; $('#bd').hidden = true; }
+    if (tab === 'crypto') cryptoPanel();
+    if (tab === 'game') gamePanel();
+  });
   renderEvents();
   function stats() {
     const prevCounts = counts; counts = new Map(); const sum = new Map(), nAct = new Map(), by = { bike: 0, car: 0, bus: 0 }, stc = [0, 0, 0, 0, 0]; let spd = 0, act = 0, slow = 0;
     veh.forEach(v => {
+      if (!segs[v.seg]) return;
       counts.set(v.seg, (counts.get(v.seg) ?? 0) + 1); by[v.k]++; stc[v.st]++;
       if (v.st === 2 || v.st === 3) return;
       sum.set(v.seg, (sum.get(v.seg) ?? 0) + v.sp); nAct.set(v.seg, (nAct.get(v.seg) ?? 0) + 1); spd += v.sp; act++;
@@ -624,8 +727,9 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     const paused = simSpeed === 0; if (!paused) { spdHist.push(avg); conHist.push(pc); if (spdHist.length > 120) { spdHist.shift(); conHist.shift(); } }
     setKpi({ vehicles: nV, moving: stc[0], stopped: nV - stc[0], avg: act && !paused ? avg : null, paused, spdHist, cong: pc, conHist, ok, rej, recentRej: Date.now() - lastRejAt < 30000, p95: lat.length ? pct(.95) : null, local: src === 'local', clock: fmtHour(hour), rain, speed: simSpeed === 0 ? 'Paused' : `${simSpeed}×` });
     const check = idx => {
-      const g = segs[idx], m = speedBy.get(idx), hot = (nAct.get(idx) ?? 0) >= 3 && m !== undefined && m < .4 * g.sp / 3.6;
-      if (hot && !cong.has(idx)) { cong.add(idx); pushEvent('warn', `Congestion on ${g.name || g.hw.replace('_', ' ')} (${g.id}), ${counts.get(idx)} vehicles`, g.c[0][0], g.c[0][1]); } else if (!hot && cong.has(idx)) cong.delete(idx);
+      const g = segs[idx]; if (!g) return;
+      const m = speedBy.get(idx), hot = (nAct.get(idx) ?? 0) >= 3 && m !== undefined && m < .4 * g.sp / 3.6;
+      if (hot && !cong.has(idx)) { cong.add(idx); pushEvent('warn', `Congestion on ${g.name || (g.hw ?? 'road').replace('_', ' ')} (${g.id}), ${counts.get(idx)} vehicles`, g.c[0][0], g.c[0][1]); } else if (!hot && cong.has(idx)) cong.delete(idx);
     };
     counts.forEach((_, idx) => check(idx)); cong.forEach(idx => { if (!counts.has(idx)) cong.delete(idx); });
     let top = null; counts.forEach((c, k) => { if (!top || c > top[1]) top = [k, c]; });
@@ -706,7 +810,7 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   const setSpeed = k => { simSpeed = k; if (k === 0) veh.forEach(v => { v.sp = 0; }); if (sim) simK = k; $('#spdChip').textContent = k === 0 ? 'Paused' : `${k}×`; if (!sim) control({ speed: k }); pushEvent('ok', k === 0 ? 'Simulation paused' : `Simulation speed ${k}×`); };
   document.querySelectorAll('[data-spd]').forEach(b => b.onclick = () => setSpeed(+b.dataset.spd));
   const sigPts = scene.primitives.add(new C.PointPrimitiveCollection()), sigList = [], SIG = [C.Color.LIME, C.Color.RED, C.Color.ORANGE]; let sigH = null;
-  net.signals.forEach((sg, node) => { const [lo, la] = net.nodePos.get(node); sigList.push({ node, p: sigPts.add({ position: C.Cartesian3.fromDegrees(lo, la, 4), pixelSize: 7, color: SIG[1], outlineColor: C.Color.BLACK, outlineWidth: 1.5, scaleByDistance: new C.NearFarScalar(500, 1.4, 9000, .6) }) }); });
+  net.signals.forEach((sg, node) => { const pos = net.nodePos.get(node); if (!pos) return; const [lo, la] = pos; sigList.push({ node, p: sigPts.add({ position: C.Cartesian3.fromDegrees(lo, la, 4), pixelSize: 7, color: SIG[1], outlineColor: C.Color.BLACK, outlineWidth: 1.5, scaleByDistance: new C.NearFarScalar(500, 1.4, 9000, .6) }) }); });
   function updateSignals() {
     if (!sigPts.show) return; const moved = sigH !== h0; sigH = h0;
     for (const { node, p } of sigList) { p.color = net.green(node, 0, simT) ? SIG[0] : net.green(node, 1, simT) ? SIG[1] : SIG[2]; if (moved) { const [lo, la] = net.nodePos.get(node); p.position = C.Cartesian3.fromDegrees(lo, la, h0 + 4); } }
@@ -739,24 +843,56 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   scene.postRender.addEventListener(() => { if (pending.length) { const t = Date.now(); pending.forEach(x => lat.push(t - x)); pending.length = 0; if (lat.length > 400) lat.splice(0, lat.length - 400); } });
   const latTick = () => { $('#p50').textContent = lat.length ? pct(.5) + ' ms' : '–'; $('#p95').textContent = lat.length ? pct(.95) + ' ms' : '–'; };
   const setSrc = (t, cls) => { const c = $('#srcChip'); c.textContent = t; c.className = 'chip ' + cls; };
+
+  // Helper: Pastikan kendaraan tetap berjalan walaupun backend hanya mengirim sensor
+  const ensureVehicleLoop = () => {
+    if (!sim) {
+      sim = new LocalSim(net, baseN, reg);
+      sim.rain = rain;
+      sim.setCount(baseN);
+    }
+    if (!vehOnlyTimer && !localTimer) {
+      vehOnlyTimer = setInterval(() => {
+        if (document.hidden || simSpeed <= 0) return;
+        if (performance.now() - lastServerVehAt < 2000) return;
+        sim.step(0.25 * simSpeed);
+        simT = sim.t;
+        simK = simSpeed;
+        applyVehicles(sim.frame());
+      }, 250);
+    }
+  };
+
   const startLocal = why => {
-    if (src !== 'none') return; src = 'local'; setSrc(`Synthetic 40-Seg LTPP · ${why}`, 'local');
-    sim = new LocalSim(net, baseN, reg); sim.rain = rain; let k = 0, busy = false;
+    if (src !== 'none') return;
+    src = 'local';
+    setSrc(`Synthetic 40-Seg LTPP · ${why}`, 'local');
+    if (vehOnlyTimer) { clearInterval(vehOnlyTimer); vehOnlyTimer = null; }
+    sim = new LocalSim(net, baseN, reg);
+    sim.rain = rain;
+    sim.setCount(baseN);
+    applyVehicles(sim.frame());
+
+    let k = 0, busy = false;
     syncRoadworks3D(sim.getRoadworkSnapshot());
     if (window.crypto?.subtle) {
       const initSeed = Math.max(1, Number($('#sgSeed')?.value) || 42);
       lc = new LocalCrypto(reg, { seed: initSeed, lambda: 0.22, targetSamples: 2000 });
       lc.thr = thr;
-      lc.init().then(() => { lcReady = true; }).catch(() => { lc = null; });
+      lc.init().then(() => { lcReady = true; gamePanel(); }).catch(() => { lc = null; });
     }
     localTimer = setInterval(async () => {
       if (document.hidden) return;
       const dt = .25 * simSpeed;
-      sim.step(dt); simT = sim.t; simK = simSpeed; if (simSpeed > 0) applyVehicles(sim.frame());
+      sim.step(dt);
+      simT = sim.t;
+      simK = simSpeed;
+      if (simSpeed > 0) applyVehicles(sim.frame());
       if (k++ % 4 || busy) return;
       syncRoadworks3D(sim.getRoadworkSnapshot());
       const readings = sim.sensorRows(reg);
-      if (!lc) return applySensors(readings); if (!lcReady) return;
+      if (!lc) return applySensors(readings);
+      if (!lcReady) return;
       busy = true;
       try {
         applySensors(await lc.process(readings, simSpeed > 0 ? 1.0 : 0));
@@ -765,18 +901,49 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
       }
     }, 250);
   };
+
   const startDesktop = () => {
     src = 'desktop'; setSrc('Desktop engine · starting', 'local'); $('#nveh').max = 5000;
     window.addEventListener('message', ev => { if (ev.data !== 'twin-port') return; desktopPort = ev.ports[0]; desktopPort.onmessage = m => onFrame(m.data); queued.splice(0).forEach(p => desktopPort.postMessage(p)); });
     desktop.ready();
+    ensureVehicleLoop();
   };
+
   $('#benchBtn').onclick = () => { $('#benchOut').innerHTML = '<tr><td class="mut">running… (a few seconds)</td></tr>'; control({ benchmark: true }); };
   const onFrame = f => {
     if (f.kind === 'bench') return setBench(f.rows);
-    if (f.kind === 'info') { desktopInfo = { ...desktopInfo, ...f }; setHardware(desktopInfo); if (f.roadworks) syncRoadworks3D(f.roadworks); setSrc(`Synthetic 40-Seg LTPP · ${f.workers} crypto thread${f.workers > 1 ? 's' : ''}`, 'live'); return; }
-    if (!desktop && src !== 'reverb') { clearInterval(localTimer); sim = null; lc = null; src = 'reverb'; say(''); setSrc(POLL ? 'Reverb live · sensors polled 5 s' : 'Reverb live', 'live'); }
-    if (f.kind === 'veh') { if (document.hidden) return; simT = f.sim ?? simT; simK = f.k ?? 1; applyVehicles(f.data); if (f.n) prune(f.n); }
-    else if (!POLL) { vmsServer = f.vms ?? 0; if (f.roadworks) syncRoadworks3D(f.roadworks); if (f.data?.length) applySensors(f.data); }
+    if (f.kind === 'exported') { say(`Saved ${f.rows} rows to ${f.csvPath}`); return; }
+    if (f.kind === 'game') { if (f.gameState) { latestGameState = f.gameState; if (tab === 'game') gamePanel(); } return; }
+    if (f.kind === 'info') {
+      desktopInfo = { ...desktopInfo, ...f };
+      setHardware(desktopInfo);
+      if (f.roadworks) syncRoadworks3D(f.roadworks);
+      if (f.gameState) { latestGameState = f.gameState; if (tab === 'game') gamePanel(); }
+      setSrc(`Synthetic 40-Seg LTPP · ${f.workers} crypto thread${f.workers > 1 ? 's' : ''}`, 'live');
+      return;
+    }
+    if (!desktop && src !== 'reverb') {
+      clearInterval(localTimer); localTimer = null; lc = null; src = 'reverb'; say('');
+      setSrc(POLL ? 'Reverb live · sensors polled 5 s' : 'Reverb live', 'live');
+      ensureVehicleLoop();
+    }
+    if (f.kind === 'veh') {
+      if (document.hidden) return;
+      lastServerVehAt = performance.now();
+      simT = f.sim ?? simT; simK = f.k ?? 1;
+      applyVehicles(f.data);
+      if (f.n) prune(f.n);
+    } else if (!POLL) {
+      vmsServer = f.vms ?? 0;
+      if (f.roadworks) syncRoadworks3D(f.roadworks);
+      if (f.gameState) { latestGameState = f.gameState; if (tab === 'game') gamePanel(); }
+      if (f.triggeredEvent) {
+        const ev = f.triggeredEvent, r = reg[ev.sensorIdx];
+        pushEvent('warn', `[Random Event ${ev.code}] ${ev.name} at ${ev.sid}`, r?.lon, r?.lat);
+        say(`⚠️ Random Threat [${ev.code}]: ${ev.name} on ${ev.sid}`);
+      }
+      if (f.data?.length) applySensors(f.data);
+    }
     pending.push(f.t0);
   };
   if (desktop) startDesktop();
@@ -784,9 +951,12 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
   else if (!window.Echo) startLocal('standalone');
   else {
     window.Echo.channel('twin').listen('.frame', onFrame);
-    setTimeout(() => { if (src === 'none') startLocal('standalone'); }, 4000);
+    setTimeout(() => { if (src === 'none') startLocal('standalone'); }, 2500);
   }
-  if (POLL) setInterval(async () => { const r = await fetch('/api/state').then(x => x.json()); if (r.rows.length) { applySensors(r.rows); pending.push(r.t); } }, 5000);
+  if (POLL) {
+    ensureVehicleLoop();
+    setInterval(async () => { const r = await fetch('/api/state').then(x => x.json()); if (r.rows.length) { applySensors(r.rows); pending.push(r.t); } }, 5000);
+  }
 
   // ---- 9. Terrain and buildings
   let boff = 0, terrainOn = false;
@@ -807,16 +977,18 @@ function makeBillboardCanvas(landUse, variant, ltppId) {
     } catch (err) { ev.target.checked = false; say('3D buildings unavailable: set VITE_CESIUM_ION_TOKEN.'); }
   };
   const look = (lon, lat, range, pitch) => { follow = null; viewer.camera.lookAt(C.Cartesian3.fromDegrees(lon, lat, h0), new C.HeadingPitchRange(0, C.Math.toRadians(pitch), range)); viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); };
-  $('#reset').onclick = () => look(cx, cy, 2500, -40); $('#overview').onclick = () => look((w + e) / 2, (s + n) / 2, 9000, -45);
+  $('#reset').onclick = () => look(cx, cy, 2400, -40); $('#overview').onclick = () => look((w + e) / 2, (s + n) / 2, 4200, -45);
   let beat = 0;
   ['click', 'input', 'change'].forEach(t => $('#ui').addEventListener?.(t, () => setTimeout(() => scene.requestRender(), 80)));
   setInterval(() => {
     if (sel) updateCard();
     if (++beat % 4) return;
-    stats(); fpsTick(); latTick(); if (tab === 'crypto') cryptoPanel();
+    stats(); fpsTick(); latTick();
+    if (tab === 'crypto') cryptoPanel();
+    if (tab === 'game') gamePanel();
     for (const t = performance.now(); proofs.length && t - proofs[0].at > 10000;) dropProof(proofs.shift());
     idleMode = simSpeed === 0 && rain === 0 && follow === null && !playing && !showProcRw && !showProcBb;
     scene.requestRenderMode = idleMode; scene.maximumRenderTimeChange = Infinity; if (idleMode) scene.requestRender();
   }, 250);
-  buildRoads('fast'); setQuality('medium'); setHour(12); look(cx, cy, 2500, -40); perf();
+  buildRoads('fast'); setQuality('medium'); setHour(12); look(cx, cy, 2400, -40); perf();
 })().catch(err => { say('Viewer error: ' + err.message); console.error(err); });

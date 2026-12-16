@@ -21,6 +21,8 @@ export class CryptoPool {
   }
   setThreshold(thr) { this.ws.forEach(w => w.postMessage({ type: 'thr', thr })); }
   attack(type, idx) { this.ws[idx % this.n].postMessage({ type: 'attack', attack: type, idx }); }
+  setIsolated(idx, isolated) { this.ws[idx % this.n].postMessage({ type: 'isolate', idx, isolated }); }
+  reset() { this.ws.forEach(w => w.postMessage({ type: 'reset' })); }
   /** total sign+verify cycles split evenly over the first `threads` threads; resolves with messages per second */
   async bench(threads, total) {
     const per = Math.ceil(total / threads), t0 = performance.now();

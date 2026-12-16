@@ -1,4 +1,4 @@
-// Dashboard UI + Serious Game Operator HUD (Cities: Skylines inspired, zero WebGL blur overhead).
+// Dashboard UI + Separated Serious Game Data Collection HUD & Crypto Verification Panel
 export const $ = s => document.querySelector(s) ?? { style: {}, click() {}, classList: { add() {}, remove() {}, toggle() {} }, dataset: {} };
 export const kv = (k, v, f) => `<div class="kv"><span>${k}</span><b${f ? ` data-f="${f}"` : ''}>${v}</b></div>`;
 export function spark(cv, arr, color, minSpan = 10) {
@@ -24,18 +24,29 @@ export function setCrypto(d) {
 }
 
 /**
- * Memperbarui HUD Serious Game (Progres Dataset, Integritas Data, dan Live Random Event Alerts)
+ * Memperbarui HUD Serious Game & Pengambilan Dataset (Tab terpisah: Data / Game)
  */
 export function setGameHud(g) {
   if (!g) return;
-  put('#sgProg', `${g.progressPct}%`);
-  put('#sgSamples', `${g.validSamples}/${g.targetSamples}`);
-  put('#sgInt', `${g.integrityPct}%`);
-  put('#sgMit', String(g.threatsMitigated));
-  put('#sgIso', String(g.isolatedCount));
+  const pct = g.progressPct ?? 0;
+  const valid = g.validSamples ?? 0;
+  const target = g.targetSamples ?? 2000;
+  const integrity = g.integrityPct ?? 100;
+
+  put('#sgProg', `${pct}%`);
+  put('#sgSamples', `${valid}/${target}`);
+  put('#sgInt', `${integrity}%`);
+  put('#sgProgPanel', `${pct}% (${valid}/${target})`);
+  put('#sgIntPanel', `${integrity}%`);
+  put('#sgMit', String(g.threatsMitigated ?? 0));
+  put('#sgIso', String(g.isolatedCount ?? 0));
+  if (g.targetSid) put('#sgTarget', g.targetSid);
 
   const bar = $('#sgBarFill');
-  if (bar && bar.style) bar.style.width = `${g.progressPct}%`;
+  if (bar && bar.style) bar.style.width = `${pct}%`;
+
+  const barPanel = $('#sgBarFillPanel');
+  if (barPanel && barPanel.style) barPanel.style.width = `${pct}%`;
 
   const feed = $('#sgAlerts');
   if (feed && Array.isArray(g.activeAlerts)) {
@@ -75,9 +86,19 @@ const ICON = {
   layers: I('<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>'),
   weather: I('<path d="M7 17a4 4 0 0 1-.6-8A6 6 0 0 1 18 9a4.2 4.2 0 0 1-.5 8H7Z"/><path d="m9 20 1-2m4 2 1-2"/>'),
   traffic: I('<path d="M4 16h16M6 16l1.6-6h8.8L18 16M7.5 16v2.5M16.5 16v2.5"/>'),
-  events: I('<path d="M6 17v-6a6 6 0 1 1 12 0v6l2 2H4l2-2Z"/><path d="M10 21h4"/>'),
   crypto: I('<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'),
+  game: I('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>'),
+  events: I('<path d="M6 17v-6a6 6 0 1 1 12 0v6l2 2H4l2-2Z"/><path d="M10 21h4"/>'),
   system: I('<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),
+};
+const TAB_TITLES = {
+  layers: 'Layers & 3D Map',
+  weather: 'Weather & Time',
+  traffic: 'Traffic Flow',
+  crypto: 'Cryptospatial Verification',
+  game: 'Data Collection & Serious Game',
+  events: 'Events Log',
+  system: 'System & Quality',
 };
 const sw = (id, label, on) => `<label class="sw"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><i></i><span>${label}</span></label>`;
 
@@ -97,6 +118,8 @@ const CSS = `
 .chip.live{color:var(--ok)}.chip.local{color:var(--warn)}.chip b{color:var(--ink);font-weight:600}
 .sg-bar{display:inline-block;width:64px;height:6px;background:rgba(255,255,255,.15);border-radius:99px;vertical-align:middle;margin:0 5px;overflow:hidden}
 .sg-bar i{display:block;height:100%;width:0%;background:var(--acc);transition:width .25s}
+.sg-bar-wide{display:block;width:100%;height:8px;background:rgba(255,255,255,.12);border-radius:99px;margin:6px 0 10px;overflow:hidden}
+.sg-bar-wide i{display:block;height:100%;width:0%;background:var(--acc);transition:width .25s}
 #rail{position:absolute;left:12px;top:64px;display:flex;flex-direction:column;gap:4px;padding:6px}
 #rail button{position:relative;width:40px;height:40px;padding:0;display:grid;place-items:center;background:transparent;color:var(--mut)}
 #rail button svg{width:21px;height:21px}#rail button.on{background:var(--acc);color:#04211c}
@@ -142,7 +165,10 @@ export function mountUI() {
   document.querySelector('#hud')?.remove();
   if (!document.getElementById('cesium')) document.body.insertAdjacentHTML('afterbegin', '<div id="cesium"></div>');
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
-  const rail = ['layers', 'weather', 'traffic', 'crypto', 'events', 'system'].map(t => `<button data-tab="${t}" title="${t[0].toUpperCase() + t.slice(1)}" aria-label="${t}">${ICON[t]}${t === 'events' ? '<span class="bd" id="bd" hidden></span>' : ''}</button>`).join('');
+  const rail = ['layers', 'weather', 'traffic', 'crypto', 'game', 'events', 'system']
+    .map(t => `<button data-tab="${t}" title="${TAB_TITLES[t]}" aria-label="${TAB_TITLES[t]}">${ICON[t]}${t === 'events' ? '<span class="bd" id="bd" hidden></span>' : ''}</button>`)
+    .join('');
+
   document.body.insertAdjacentHTML('beforeend', `<div id="ui">
 <div id="top"><div class="brand glass"><span class="logo"></span><b>Road Twin</b><small>Serious Game · 40-Segment LTPP</small></div>
  <span class="chip" id="srcChip">starting…</span>
@@ -174,35 +200,57 @@ export function mountUI() {
   <h3>Scale</h3><label class="row"><span>Vehicle enlargement</span></label><input id="size" type="range" min="1" max="10" value="4">
   <label class="row"><span>Model facing</span></label><div class="seg"><button data-face="0" class="on">0°</button><button data-face="90">90°</button><button data-face="180">180°</button><button data-face="270">270°</button></div>
   <label class="row"><span>Building height offset</span><b id="boffv">0 m</b></label><input id="boff" type="range" min="-80" max="80" value="0"></section>
+
  <section data-sec="weather" hidden><h3>Rain</h3>
   <div class="seg"><button data-rain="0" class="on">Clear</button><button data-rain="0.25">Light</button><button data-rain="0.6">Heavy</button><button data-rain="1">Storm</button></div>
   <label class="row"><span>Intensity</span><b id="rainv">0% · traffic ×1.00</b></label><input id="rain" type="range" min="0" max="100" value="0">
   <h3>Time of day</h3><label class="row"><span>Clock</span><b id="hourv">12:00</b></label><input id="hour" type="range" min="0" max="24" step="0.25" value="12">
   ${sw('swProfile', 'Traffic follows a daily profile', false)}<button id="play">Play day</button></section>
+
  <section data-sec="traffic" hidden><h3>Synthetic Traffic Volume</h3><label class="row"><span>Vehicles</span><b id="nvehv">300</b></label><input id="nveh" type="range" min="50" max="1000" step="50" value="300">
   <h3>Simulation speed</h3><div class="seg"><button data-spd="0">Pause</button><button data-spd="0.5">0.5×</button><button data-spd="1" class="on">1×</button><button data-spd="2">2×</button><button data-spd="4">4×</button><button data-spd="8">8×</button></div>
   <h3>Right now</h3><div id="tfacts" class="small"></div></section>
+
  <section data-sec="crypto" hidden>
-  <h3>Serious Game: Security & Data Ops</h3>
-  ${sw('swRandAtk', 'Random Events P1–P6 (Stochastic)', true)}
-  <div class="row"><span>Scenario Seed</span><input id="sgSeed" type="number" value="42" style="width:74px;background:var(--bg2);border:1px solid var(--line);border-radius:7px;padding:4px 7px;color:inherit;text-align:right"></div>
+  <h3>Cryptospatial Verification (40 Segments)</h3>
+  <div class="cg">
+    <div><small>Accepted</small><b id="cAcc">0</b></div>
+    <div><small>Rejected</small><b id="cRej">0</b></div>
+    <div><small>Genuine wrongly rejected</small><b id="cFpr">–</b></div>
+    <div><small>Verify time per message</small><b id="cVms">–</b></div>
+  </div>
+  <h3>Attack lab (Manual Injection)</h3>
+  <p class="small mut" style="margin:0 0 6px">Target sensor: <b id="cTarget" style="color:var(--ink)">N-001</b>. Click a sensor pole on the map to change it.</p>
+  <table class="atk"><tbody id="catk"></tbody></table>
+  <h3>Location threshold</h3>
+  <label class="row"><span>Max distance from registered position</span><b id="thrv">25 m</b></label>
+  <input id="thr" type="range" min="5" max="60" value="25">
+ </section>
+
+ <section data-sec="game" hidden>
+  <h3>Data Collection &amp; Serious Game</h3>
+  <div class="row"><span>Dataset Progress</span><b id="sgProgPanel">0% (0/2000)</b></div>
+  <div class="sg-bar-wide"><i id="sgBarFillPanel"></i></div>
   <div class="cg" style="margin-bottom:8px">
+    <div><small>Data Integrity</small><b id="sgIntPanel" style="color:var(--ok)">100%</b></div>
     <div><small>Threats Mitigated</small><b id="sgMit" style="color:var(--ok)">0</b></div>
     <div><small>Isolated Sensors</small><b id="sgIso" style="color:var(--warn)">0</b></div>
+    <div><small>Selected Node</small><b id="sgTarget" style="color:var(--ink)">N-001</b></div>
   </div>
-  <div class="acts" style="margin:0 0 10px">
-    <button id="btnIsolateTarget" class="danger">Isolate / Recover Target</button>
+  <h3>Scenario &amp; Stochastic Events</h3>
+  ${sw('swRandAtk', 'Random Events P1–P6 (Poisson)', true)}
+  <div class="row"><span>Scenario Seed</span><input id="sgSeed" type="number" value="42" min="1" style="width:80px;background:var(--bg2);border:1px solid var(--line);border-radius:7px;padding:4px 7px;color:inherit;text-align:right"></div>
+  <div class="acts" style="margin:8px 0 10px">
+    <button id="btnIsolateTarget" class="danger">Isolate / Recover Node</button>
     <button id="btnExportDataset" class="primary">Export Dataset CSV</button>
     <button id="btnResetMission">Reset Mission</button>
   </div>
-  <h3>Verification at ingest (40 Segments)</h3>
-  <div class="cg"><div><small>Accepted</small><b id="cAcc">0</b></div><div><small>Rejected</small><b id="cRej">0</b></div><div><small>Genuine wrongly rejected</small><b id="cFpr">–</b></div><div><small>Verify time per message</small><b id="cVms">–</b></div></div>
-  <h3>Attack lab (Manual Override)</h3><p class="small mut" style="margin:0 0 6px">Target sensor: <b id="cTarget" style="color:var(--ink)">N-001</b>. Click a sensor pole on the map to change it.</p>
-  <table class="atk"><tbody id="catk"></tbody></table>
-  <h3>Live Random Threat Alerts</h3>
+  <h3>Live Threat Alerts (Click to Zoom)</h3>
   <ul id="sgAlerts"></ul>
-  <h3>Location threshold</h3><label class="row"><span>Max distance from registered position</span><b id="thrv">25 m</b></label><input id="thr" type="range" min="5" max="60" value="25"></section>
+ </section>
+
  <section data-sec="events" hidden><h3>Event feed</h3><div class="acts" style="margin:0"><button id="evClear">Clear</button><button id="evCsv">Export CSV</button></div><ul id="events"></ul></section>
+
  <section data-sec="system" hidden><h3>Quality</h3><div class="seg"><button data-q="auto" class="on">Auto</button><button data-q="eco">Eco</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra" hidden>Ultra</button></div>
   <p id="perf" class="mut small">–</p><h3>Latency, engine to render</h3><div class="row"><span>p50</span><b id="p50">–</b></div><div class="row"><span>p95</span><b id="p95">–</b></div>
   <div id="hw" hidden><h3>Hardware</h3><div class="cg"><div><small>CPU threads</small><b id="hwCores">–</b></div><div><small>Engine threads</small><b id="hwWorkers">–</b></div></div><p id="hwInfo" class="mut small"></p>
@@ -233,5 +281,5 @@ export function mountUI() {
   const applyCompact = () => { kpi.classList.toggle('compact', compact); $('#kpiToggle').textContent = compact ? '▴' : '▾'; setFoot(); };
   $('#kpiToggle').onclick = () => { compact = !compact; try { localStorage.setItem('twin.kpi', compact ? 'compact' : 'full'); } catch (e) {} applyCompact(); };
   applyCompact(); if (window.ResizeObserver) new ResizeObserver(setFoot).observe(kpi);
-  $('#rail [data-tab="crypto"]').click();
+  $('#rail [data-tab="game"]').click();
 }
