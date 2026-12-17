@@ -1,8 +1,10 @@
 /**
  * shared/attack_orchestrator.js
  * Seeded Stochastic Random Event Generator (P1 - P6) & Serious Game State Tracker
- * Sinkron dengan format indeks sensor (0..39) dan kode serangan P1-P6 di cryptospatial.js
- * serta engine.mjs (Node.js desktop engine).
+ * Perbaikan:
+ * - Default random attack OFF saat aplikasi desktop baru dibuka (enabled = false)
+ * - Sinkronisasi penuh property event (sensorIdx/sensor_idx, code/type, name/label)
+ * - Aman saat recordBatch / recordRow dipanggil dengan indeks tidak valid
  */
 
 export const ATTACK_DEFS = {
@@ -14,7 +16,6 @@ export const ATTACK_DEFS = {
   P6: { code: 'P6', name: 'Stolen key (known limit)', expectedStatus: 0, weight: 0.12 },
 };
 
-// Mulberry32 Seeded PRNG agar skenario random event bersifat reproducible untuk pengujian skripsi
 function createSeededRNG(seed = 42) {
   let state = seed >>> 0;
   return {
@@ -31,37 +32,32 @@ function createSeededRNG(seed = 42) {
 }
 
 export class RandomAttackOrchestrator {
-  /**
-   * Mendukung dua pola inisialisasi:
-   * - new RandomAttackOrchestrator({ seed, lambda, targetSamples })
-   * - new RandomAttackOrchestrator(reg, { seed, lambda, targetSamples })
-   */
   constructor(regOrOpts = {}, maybeOpts = {}) {
     const isRegArray = Array.isArray(regOrOpts);
     this.reg = isRegArray ? regOrOpts : null;
     const opts = isRegArray ? (maybeOpts || {}) : (regOrOpts || {});
 
-    const { seed = 42, lambda = 0.22, targetSamples = 2000 } = opts;
+    const { seed = 42, lambda = 0.22, targetSamples = 2000, enabled = false } = opts;
 
     this.seed = seed;
     this.lambda = lambda;
     this.rng = createSeededRNG(seed);
-    this.enabled = true; // Mode Random Event aktif secara default
+    this.enabled = !!enabled; // DEFAULT OFF saat desktop baru nyala
 
     this.simTime = 0;
     this.nextTriggerTime = this._sampleNext(2.0);
     this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0, P6: 0 };
     this.eventSeq = 0;
 
-    // State Serious Game (Data Harvesting & Operator Defense)
+    // State Serious Game
     this.targetSamples = targetSamples;
     this.validSamplesCollected = 0;
-    this.corruptedSamplesIngested = 0; // Serangan lolos (mis. P6) sebelum sensor diisolasi
+    this.corruptedSamplesIngested = 0;
     this.threatsMitigated = 0;
-    this.isolatedSensors = new Set(); // Set berisi indeks sensor (0..39) yang dikarantina pemain
-    this.activeAlerts = []; // Alert aktif untuk HUD Serious Game
-    this.activeThreats = new Map(); // Map<sensorIdx, { type, expiresAt }> untuk engine.mjs
-    this.datasetLogs = [];  // Rekaman dataset berlabel untuk diekspor ke CSV
+    this.isolatedSensors = new Set();
+    this.activeAlerts = [];
+    this.activeThreats = new Map();
+    this.datasetLogs = [];
   }
 
   get integrityScore() {
@@ -107,13 +103,6 @@ export class RandomAttackOrchestrator {
     }
   }
 
-  /**
-   * Mengevaluasi trigger random event P1-P6 pada setiap tick simulasi (digunakan LocalCrypto)
-   * @param {number} dt - Delta time dalam detik
-   * @param {Array} reg - Daftar registrasi 40 sensor LTPP
-   * @param {Array} attackQueue - Referensi ke array `this.attacks` milik LocalCrypto
-   * @returns {Object|null} Event baru jika terpicu
-   */
   tick(dt, reg, attackQueue) {
     const list = reg || this.reg;
     if (!this.enabled || !list || !list.length) return null;
@@ -129,11 +118,9 @@ export class RandomAttackOrchestrator {
     if (this.simTime < this.nextTriggerTime) return null;
     this.nextTriggerTime = this._sampleNext(this.simTime);
 
-    // Pilih kandidat serangan yang tidak sedang cooldown
     const candidates = Object.keys(ATTACK_DEFS).filter(p => this.simTime >= this.cooldownUntil[p]);
     if (!candidates.length) return null;
 
-    // Weighted random selection
     const weights = candidates.map(p => ATTACK_DEFS[p].weight);
     const totalW = weights.reduce((a, b) => a + b, 0);
     let r = this.rng.next() * totalW;
@@ -143,11 +130,14 @@ export class RandomAttackOrchestrator {
       if (r <= 0) { chosen = candidates[k]; break; }
     }
 
-    // Pilih sensor yang aktif (tidak sedang diisolasi operator)
-    const activeIndices = list.map((_, idx) => idx).filter(idx => !this.isolatedSensors.has(idx));
+    const activeIndices = list
+      .map((rec, pos) => (rec && typeof rec.i === 'number' ? rec.i : pos))
+      .filter(idx => !this.isolatedSensors.has(idx));
     if (!activeIndices.length) return null;
+
     const targetIdx = this.rng.choice(activeIndices);
-    const targetRec = list[targetIdx];
+    const targetRec = list.find(x => x && x.i === targetIdx) || list[targetIdx];
+    if (!targetRec) return null;
 
     if (Array.isArray(attackQueue)) {
       attackQueue.push([chosen, targetIdx]);
@@ -159,23 +149,25 @@ export class RandomAttackOrchestrator {
     const evt = {
       id: `EVT-${String(this.eventSeq).padStart(3, '0')}`,
       code: chosen,
+      type: chosen,
       name: ATTACK_DEFS[chosen].name,
+      label: `${ATTACK_DEFS[chosen].name} on ${targetRec.sid}`,
       sensorIdx: targetIdx,
+      sensor_idx: targetIdx,
+      idx: targetIdx,
       sid: targetRec.sid,
+      sensor_id: targetRec.sid,
       seg: targetRec.seg,
       time: +this.simTime.toFixed(1),
     };
+
     this.activeAlerts.unshift(evt);
     if (this.activeAlerts.length > 8) this.activeAlerts.pop();
     return evt;
   }
 
-  /**
-   * Wrapper untuk sim/engine.mjs:
-   * orchestrator.step(dt, (type, idx) => pool.attack(type, idx))
-   */
   step(dt, onAttack) {
-    if (!dt || dt <= 0) return null;
+    if (!dt || dt <= 0 || !this.enabled) return null;
     const tempQueue = [];
     const evt = this.tick(dt, this.reg, tempQueue);
     if (evt && typeof onAttack === 'function') {
@@ -184,32 +176,26 @@ export class RandomAttackOrchestrator {
     return evt;
   }
 
-  /**
-   * Mencatat hasil pemrosesan setiap baris sensor ke dataset penelitian & memperbarui skor Serious Game
-   */
   recordRow(regRec, row, verifyLatencyMs = 0) {
-    // Format row: [i, v, vol, statusCode, spd, dist, atkNum, iri, nhpci, skorR, isRw, lon?, lat?]
-    const [i, v, vol, statusCode, spd, dist, atkNum, iri, nhpci, skorR, isRw] = row;
+    if (!Array.isArray(row) || row.length < 7) return;
+    const [i, v, vol, statusCode, spd, dist, atkNum, iri = 0, nhpci = 0, skorR = 0, isRw = 0] = row;
     const groundTruth = atkNum > 0 ? `P${atkNum}` : 'NORMAL';
     const isIsolated = statusCode === 6;
 
-    // Update metrik Serious Game
     if (!isIsolated) {
       if (statusCode === 0 && atkNum === 0) {
         this.validSamplesCollected++;
       } else if (statusCode === 0 && atkNum > 0) {
-        // Serangan lolos verifikasi (misalnya P6 Stolen Key sebelum diisolasi operator)
         this.corruptedSamplesIngested++;
       } else if (statusCode > 0 && atkNum > 0) {
         this.threatsMitigated++;
       }
     }
 
-    // Batasi buffer memori maksimal 25.000 baris agar aplikasi desktop tetap ringan
-    if (this.datasetLogs.length < 25000) {
+    if (this.datasetLogs.length < this.targetSamples) {
       this.datasetLogs.push({
         sim_time: +this.simTime.toFixed(2),
-        sensor_id: regRec?.sid ?? `S-${i}`,
+        sensor_id: regRec?.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
         segment_id: regRec?.seg ?? '',
         vibration_g: v,
         volume: vol,
@@ -226,22 +212,19 @@ export class RandomAttackOrchestrator {
     }
   }
 
-  /**
-   * Wrapper untuk sim/engine.mjs:
-   * orchestrator.recordBatch(rows, vms)
-   */
   recordBatch(rows, vms = 0) {
     if (!Array.isArray(rows) || !rows.length) return;
     const perRowMs = Number(vms || 0) / rows.length;
     for (const row of rows) {
+      if (!Array.isArray(row)) continue;
       const idx = row[0];
-      const rec = this.reg ? this.reg[idx] : null;
+      const rec = this.reg ? (this.reg.find(r => r && r.i === idx) || this.reg[idx]) : null;
       this.recordRow(rec, row, perRowMs);
     }
   }
 
   getGameState() {
-    const progressPct = Math.min(100, +((this.validSamplesCollected / this.targetSamples) * 100).toFixed(1));
+    const progressPct = Math.min(100, +((this.validSamplesCollected / Math.max(1, this.targetSamples)) * 100).toFixed(1));
     const integrityPct = this.integrityScore;
 
     return {

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "BB-01",
+    "seg_idx": 55,
+    "seg": "Jalan Raya ITS",
+    "lon": 112.790511,
+    "lat": -7.276311,
+    "heading": 244.5,
+    "side_offset_m": 6.5,
+    "label": "ITS SMART CAMPUS"
+  },
+  {
+    "id": "BB-02",
+    "seg_idx": 2,
+    "seg": "Jalan KH. Ahmad Dahlan",
+    "lon": 112.801036,
+    "lat": -7.287125,
+    "heading": 23.899999999999977,
+    "side_offset_m": -6.5,
+    "label": "KEEP SPEED <= 30 KM/H"
+  },
+  {
+    "id": "BB-03",
+    "seg_idx": 56,
+    "seg": "Jalan Kejawan Putih Tambak",
+    "lon": 112.80099,
+    "lat": -7.275155,
+    "heading": 158.5,
+    "side_offset_m": 6.5,
+    "label": "ROADWORK AHEAD"
+  },
+  {
+    "id": "BB-04",
+    "seg_idx": 50,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.791797,
+    "lat": -7.284501,
+    "heading": 45.89999999999998,
+    "side_offset_m": -6.5,
+    "label": "PEDESTRIAN ZONE"
+  },
+  {
+    "id": "BB-05",
+    "seg_idx": 48,
+    "seg": "Jalan Teknik Kimia",
+    "lon": 112.797784,
+    "lat": -7.281335,
+    "heading": 184.4,
+    "side_offset_m": 6.5,
+    "label": "DIGITAL TWIN ACTIVE"
+  },
+  {
+    "id": "BB-06",
+    "seg_idx": 105,
+    "seg": "Jalan Teknik Kimia",
+    "lon": 112.79558,
+    "lat": -7.276209,
+    "heading": 316.5,
+    "side_offset_m": -6.5,
+    "label": "EV / SHUTTLE LANE"
+  },
+  {
+    "id": "BB-07",
+    "seg_idx": 84,
+    "seg": "Jalan Teknik Mesin",
+    "lon": 112.796283,
+    "lat": -7.285933,
+    "heading": 260.5,
+    "side_offset_m": 6.5,
+    "label": "ITS SMART CAMPUS"
+  },
+  {
+    "id": "BB-08",
+    "seg_idx": 22,
+    "seg": "Gang Gebang Wetan",
+    "lon": 112.789626,
+    "lat": -7.280709,
+    "heading": 179.5,
+    "side_offset_m": -6.5,
+    "label": "KEEP SPEED <= 30 KM/H"
+  },
+  {
+    "id": "BB-09",
+    "seg_idx": 134,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.793847,
+    "lat": -7.281203,
+    "heading": 137.10000000000002,
+    "side_offset_m": 6.5,
+    "label": "ROADWORK AHEAD"
+  },
+  {
+    "id": "BB-10",
+    "seg_idx": 150,
+    "seg": "Jalan Teknik Komputer V",
+    "lon": 112.801,
+    "lat": -7.283065,
+    "heading": 39.89999999999998,
+    "side_offset_m": -6.5,
+    "label": "PEDESTRIAN ZONE"
+  },
+  {
+    "id": "BB-11",
+    "seg_idx": 252,
+    "seg": "Jalan Teknik Elektro",
+    "lon": 112.793171,
+    "lat": -7.287587,
+    "heading": 20.19999999999999,
+    "side_offset_m": 6.5,
+    "label": "DIGITAL TWIN ACTIVE"
+  },
+  {
+    "id": "BB-12",
+    "seg_idx": 286,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.799271,
+    "lat": -7.278351,
+    "heading": 271.7,
+    "side_offset_m": -6.5,
+    "label": "EV / SHUTTLE LANE"
+  }
+]
