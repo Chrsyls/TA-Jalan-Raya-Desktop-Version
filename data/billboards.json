@@ -7,7 +7,22 @@
     "lat": -7.276311,
     "heading": 244.5,
     "side_offset_m": 6.5,
-    "label": "ITS SMART CAMPUS"
+    "label": "ITS SMART CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "ITS SMART CAMPUS",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 2,
+      "total_revenue_idr": 5000000,
+      "total_revenue_usdc": 312.5,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-02",
@@ -17,7 +32,22 @@
     "lat": -7.287125,
     "heading": 23.899999999999977,
     "side_offset_m": -6.5,
-    "label": "KEEP SPEED <= 30 KM/H"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-03",
@@ -27,7 +57,22 @@
     "lat": -7.275155,
     "heading": 158.5,
     "side_offset_m": 6.5,
-    "label": "ROADWORK AHEAD"
+    "label": "TELKOMSEL 5G ITS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "TELKOMSEL 5G ITS",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 4,
+      "total_revenue_idr": 16000000,
+      "total_revenue_usdc": 1000,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-04",
@@ -37,7 +82,22 @@
     "lat": -7.284501,
     "heading": 45.89999999999998,
     "side_offset_m": -6.5,
-    "label": "PEDESTRIAN ZONE"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-05",
@@ -47,7 +107,22 @@
     "lat": -7.281335,
     "heading": 184.4,
     "side_offset_m": 6.5,
-    "label": "DIGITAL TWIN ACTIVE"
+    "label": "DIGITAL TWIN ACTIVE",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "DIGITAL TWIN ACTIVE",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 6,
+      "total_revenue_idr": 15000000,
+      "total_revenue_usdc": 937.5,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-06",
@@ -57,7 +132,22 @@
     "lat": -7.276209,
     "heading": 316.5,
     "side_offset_m": -6.5,
-    "label": "EV / SHUTTLE LANE"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-07",
@@ -67,7 +157,22 @@
     "lat": -7.285933,
     "heading": 260.5,
     "side_offset_m": 6.5,
-    "label": "ITS SMART CAMPUS"
+    "label": "BANK JATIM DIGITAL",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "BANK JATIM DIGITAL",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 3,
+      "total_revenue_idr": 12000000,
+      "total_revenue_usdc": 750,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-08",
@@ -77,7 +182,22 @@
     "lat": -7.280709,
     "heading": 179.5,
     "side_offset_m": -6.5,
-    "label": "KEEP SPEED <= 30 KM/H"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-09",
@@ -87,7 +207,22 @@
     "lat": -7.281203,
     "heading": 137.10000000000002,
     "side_offset_m": 6.5,
-    "label": "ROADWORK AHEAD"
+    "label": "EV SHUTTLE CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "EV SHUTTLE CAMPUS",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 5,
+      "total_revenue_idr": 12500000,
+      "total_revenue_usdc": 781.25,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-10",
@@ -97,7 +232,22 @@
     "lat": -7.283065,
     "heading": 39.89999999999998,
     "side_offset_m": -6.5,
-    "label": "PEDESTRIAN ZONE"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-11",
@@ -107,7 +257,22 @@
     "lat": -7.287587,
     "heading": 20.19999999999999,
     "side_offset_m": 6.5,
-    "label": "DIGITAL TWIN ACTIVE"
+    "label": "ITS SMART CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "ITS SMART CAMPUS",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 2,
+      "total_revenue_idr": 8000000,
+      "total_revenue_usdc": 500,
+      "wallet_receiver": null
+    }
   },
   {
     "id": "BB-12",
@@ -117,6 +282,21 @@
     "lat": -7.278351,
     "heading": 271.7,
     "side_offset_m": -6.5,
-    "label": "EV / SHUTTLE LANE"
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
   }
 ]

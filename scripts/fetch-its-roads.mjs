@@ -1,6 +1,6 @@
 // scripts/fetch-its-roads.mjs
 // Mapping ulang jaringan jalan dalam kampus ITS Surabaya +
-// Tata ulang persebaran: 40 Sensor LTPP, Billboard (offset tepi jalan + heading), & Zona Roadwork
+// Tata ulang persebaran: 40 Sensor LTPP, Billboard (status sewa, harga, revenue, crypto-ready), & Zona Roadwork
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +29,7 @@ const ALLOWED_HIGHWAYS = new Set([
   'service'
 ]);
 
-const Q = 1e6; // Quantization factor (1e6 ~ presisi 0.1 meter)
+const Q = 1e6;
 
 function haversineM(lat1, lon1, lat2, lon2) {
   const R = 6371000;
@@ -53,7 +53,6 @@ function bearingDeg(lon1, lat1, lon2, lat2) {
   return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
-// Geser titik tegak lurus dari sumbu jalan (untuk menempatkan billboard di bahu jalan)
 function offsetPoint(lon, lat, headingDeg, sideOffsetM) {
   const perpRad = ((headingDeg + 90) * Math.PI) / 180;
   const dEast = Math.sin(perpRad) * sideOffsetM;
@@ -72,12 +71,10 @@ function isInsideITS(lat, lon) {
   );
 }
 
-// Algoritma Farthest-Point Sampling agar persebaran sensor/billboard/roadwork merata di seluruh ITS
 function selectEvenlySpaced(candidates, count, minDistanceM = 55, existing = []) {
   const selected = [];
   const pool = [...candidates];
 
-  // Mulai dari kandidat terpanjang jika belum ada titik referensi
   if (existing.length === 0 && pool.length > 0) {
     selected.push(pool.shift());
   }
@@ -106,7 +103,6 @@ function selectEvenlySpaced(candidates, count, minDistanceM = 55, existing = [])
     }
 
     if (bestIdx === -1) {
-      // Fallback: jika jarak minimum terlalu ketat, longgarkan
       minDistanceM *= 0.75;
       if (minDistanceM < 15) break;
       continue;
@@ -241,7 +237,6 @@ async function main() {
     const to = getNodeId(pts[pts.length - 1][0], pts[pts.length - 1][1]);
     const iri10 = Math.round((1.1 + (packedSegments.length % 7) * 0.18) * 10);
 
-    // Delta-encoding koordinat sesuai decodeSegments() di shared/net.js
     const xy = [];
     let prevX = 0;
     let prevY = 0;
@@ -273,10 +268,9 @@ async function main() {
     });
   }
 
-  // Urutkan kandidat berdasarkan panjang segmen (prioritas koridor utama)
   const prioritized = [...metaSegments].sort((a, b) => b.length - a.length);
 
-  // 1. TATA ULANG 40 SENSOR LTPP SECARA MERATA DI SELURUH KAMPUS ITS
+  // 1. 40 Sensor LTPP dengan jarak minimum 110 meter (anti-dempet)
   const chosenSensorSegs = selectEvenlySpaced(prioritized, 40, 110);
   const sensors = chosenSensorSegs.map((seg, i) => ({
     i,
@@ -294,7 +288,7 @@ async function main() {
     }
   }));
 
-  // 2. TATA ULANG 12 BILLBOARD DI BAHU JALAN KORIDOR UTAMA (OFFSET 6m DARI AS JALAN)
+  // 2. 12 Billboard dengan status sewa, harga, revenue, dan kesiapan pembayaran Crypto
   const sensorSegIds = new Set(chosenSensorSegs.map(s => s.id));
   const billboardCandidates = prioritized.filter(s => s.length >= 60 && !sensorSegIds.has(s.id));
   const chosenBillboards = selectEvenlySpaced(
@@ -303,31 +297,48 @@ async function main() {
     110
   );
 
-  const billboardLabels = [
+  const rentedLabels = [
     'ITS SMART CAMPUS',
-    'KEEP SPEED <= 30 KM/H',
-    'ROADWORK AHEAD',
-    'PEDESTRIAN ZONE',
-    'DIGITAL TWIN ACTIVE',
-    'EV / SHUTTLE LANE'
+    'BANK JATIM DIGITAL',
+    'TELKOMSEL 5G ITS',
+    'EV SHUTTLE CAMPUS',
+    'DIGITAL TWIN ACTIVE'
   ];
 
   const billboards = chosenBillboards.map((seg, i) => {
-    const side = i % 2 === 0 ? 6.5 : -6.5; // Kanan / kiri bahu jalan bergantian
+    const side = i % 2 === 0 ? 6.5 : -6.5;
     const [bLon, bLat] = offsetPoint(seg.lon, seg.lat, seg.heading, side);
+
+    // Hanya sekitar 50% (indeks genap) yang sudah disewa, sisanya AVAILABLE untuk disewa via Crypto
+    const isRented = i % 2 === 0;
+    const monthlyPriceIdr = 2500000 + (i % 4) * 750000;
+    const monthlyPriceUsdc = Number((monthlyPriceIdr / 16000).toFixed(2));
+    const monthsActive = isRented ? 2 + (i % 5) : 0;
+
     return {
       id: `BB-${String(i + 1).padStart(2, '0')}`,
       seg_idx: seg.id,
       seg: seg.name,
       lon: bLon,
       lat: bLat,
-      heading: (seg.heading + 180) % 360, // Menghadap arus lalu lintas
+      heading: (seg.heading + 180) % 360,
       side_offset_m: side,
-      label: billboardLabels[i % billboardLabels.length]
+      label: isRented ? rentedLabels[i % rentedLabels.length] : 'AVAILABLE FOR RENT',
+      rental: {
+        status: isRented ? 'RENTED' : 'AVAILABLE',
+        tenant: isRented ? rentedLabels[i % rentedLabels.length] : null,
+        monthly_price_idr: monthlyPriceIdr,
+        monthly_price_usdc: monthlyPriceUsdc,
+        accepted_crypto: ['USDC', 'ETH', 'SOL'],
+        months_active: monthsActive,
+        total_revenue_idr: isRented ? monthlyPriceIdr * monthsActive : 0,
+        total_revenue_usdc: isRented ? Number((monthlyPriceUsdc * monthsActive).toFixed(2)) : 0,
+        wallet_receiver: null // Diisi alamat wallet / smart contract teman Anda
+      }
     };
   });
 
-  // 3. TATA ULANG 5 ZONA KONSTRUKSI / ROADWORK (JARAK AMAN DARI BILLBOARD)
+  // 3. 5 Zona Roadwork
   const roadworkCandidates = chosenSensorSegs.filter(s => s.length >= 50);
   const chosenRoadworks = selectEvenlySpaced(roadworkCandidates, 5, 160, chosenBillboards);
   const roadworkTypes = [
@@ -351,7 +362,6 @@ async function main() {
     active: true
   }));
 
-  // Simpan semua hasil ke folder data/
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const packedOutput = { q: Q, hw: hwList, nm: nmList, s: packedSegments };
 
@@ -360,10 +370,10 @@ async function main() {
   fs.writeFileSync(path.join(DATA_DIR, 'billboards.json'), JSON.stringify(billboards, null, 2), 'utf8');
   fs.writeFileSync(path.join(DATA_DIR, 'roadworks.json'), JSON.stringify(roadworks, null, 2), 'utf8');
 
-  console.log('Berhasil menata ulang aset Digital Twin di dalam kampus ITS:');
+  console.log('Berhasil memperbarui data Digital Twin ITS:');
   console.log(`- ${packedSegments.length} segmen jalan -> data/segments.min.json`);
-  console.log(`- ${sensors.length} sensor LTPP (merata) -> data/sensors.json`);
-  console.log(`- ${billboards.length} billboard (bahu jalan + heading) -> data/billboards.json`);
+  console.log(`- ${sensors.length} sensor LTPP -> data/sensors.json`);
+  console.log(`- ${billboards.length} billboard (sebagian AVAILABLE untuk sewa crypto) -> data/billboards.json`);
   console.log(`- ${roadworks.length} zona roadwork -> data/roadworks.json`);
 }
 
