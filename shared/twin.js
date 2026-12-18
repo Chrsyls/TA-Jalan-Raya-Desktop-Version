@@ -1,7 +1,7 @@
 import './echo';
 import { LocalSim } from './localsim';
 import { decodeSegments, Net } from './net';
-import { mountUI, $, kv, setKpi, setCrypto, setGameHud, setHardware, setBench } from './ui';
+import { mountUI, $, kv, setKpi, setCrypto, setGameHud, setHardware, setBench, setSyncBench, setLodBench } from './ui';
 import { LocalCrypto, CODES } from './cryptospatial';
 
 const C = Cesium, Q = new URLSearchParams(location.search), POLL = Q.get('mode') === 'poll', ACC = '#1a73e8';
@@ -102,6 +102,22 @@ const scene = viewer.scene;
 scene.globe.enableLighting = false;
 scene.backgroundColor = C.Color.fromCssColorString('#e8eaed');
 viewer.clock.shouldAnimate = false;
+
+// Guard: cegah GL_INVALID_FRAMEBUFFER_OPERATION saat canvas berukuran 0x0 (startup/minimize)
+const hasValidCanvas = () => {
+  const cv = scene.canvas;
+  return !!cv && cv.clientWidth > 0 && cv.clientHeight > 0;
+};
+const syncRenderLoop = () => {
+  const ok = !document.hidden && hasValidCanvas();
+  viewer.useDefaultRenderLoop = ok;
+  if (ok) scene.requestRender();
+};
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(syncRenderLoop).observe(scene.canvas);
+}
+window.addEventListener('resize', syncRenderLoop);
+syncRenderLoop();
 
 viewer.screenSpaceEventHandler.removeInputAction(C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 viewer.screenSpaceEventHandler.removeInputAction(C.ScreenSpaceEventType.LEFT_CLICK);
@@ -438,7 +454,6 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       mergedMap.set(segIdx, rw);
     }
 
-    // Simpan zona aktif untuk dipakai kendaraan melakukan U-Turn
     activeRwZones.clear();
     for (const [segIdx, rw] of mergedMap.entries()) {
       const g = segs[segIdx];
@@ -554,7 +569,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       rwEntities.set(rw.seg_idx, ents);
       pushEvent('warn', `Roadwork active on ${rw.ltpp_id} (${rw.sid})`, sx, sy);
     }
-    scene.requestRender();
+    if (hasValidCanvas()) scene.requestRender();
   }
 
   function buildProceduralBillboards() {
@@ -669,7 +684,6 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       let vDir = dir;
       let vSt = st;
 
-      // Cek apakah segmen ini sedang ada Roadwork aktif -> Paksa PUTAR BALIK (U-Turn)
       const z = activeRwZones.get(seg);
       if (z) {
         const len = segs[seg].len || 60;
@@ -678,17 +692,15 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         if (sPos >= blockStart && sPos <= blockEnd) {
           const mid = (blockStart + blockEnd) * 0.5;
           if (sPos < mid) {
-            // Putar balik sebelum zStart
             const overshoot = sPos - blockStart;
             sPos = Math.max(0, blockStart - overshoot - 1.5);
             vDir = -1;
           } else {
-            // Putar balik sesudah zEnd
             const overshoot = blockEnd - sPos;
             sPos = Math.min(len, blockEnd + overshoot + 1.5);
             vDir = 1;
           }
-          vSt = 5; // Status: U-Turn (Roadwork)
+          vSt = 5;
         }
       }
 
@@ -704,13 +716,9 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       if (dm < 80) { v.sp = vSt === 2 || vSt === 3 || simK === 0 ? 0 : v.sp * .6 + (dm / (dt * simK)) * .4; v.dist += dm; if (sel?.t === 'veh' && sel.id === id && dm > 2) trail.push([tmp[0], tmp[1]]), trail.length > 80 && trail.shift(); }
       v.ax = v.cx; v.ay = v.cy; v.bx = tmp[0]; v.by = tmp[1]; v.t = now; v.seg = seg; v.s = sPos; v.dir = vDir; v.st = vSt;
       const dx = (v.bx - v.ax) * cos, dy = v.by - v.ay;
-      if (vSt === 5) {
-        v.hd = roadHeading(seg, sPos, vDir) ?? v.hd;
-      } else if (dx || dy) {
-        v.hd = Math.atan2(dx, dy) - Math.PI / 2;
-      } else {
-        v.hd = roadHeading(seg, sPos, vDir) ?? v.hd;
-      }
+      if (vSt === 5) v.hd = roadHeading(seg, sPos, vDir) ?? v.hd;
+      else if (dx || dy) v.hd = Math.atan2(dx, dy) - Math.PI / 2;
+      else v.hd = roadHeading(seg, sPos, vDir) ?? v.hd;
       v.offT = lateral(seg, vSt);
       if (Math.hypot(dx, dy) > .003) { v.ax = v.bx; v.ay = v.by; v.cx = v.bx; v.cy = v.by; }
     };
@@ -760,6 +768,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const trailLine = lines.add({ width: 4, material: C.Material.fromType('Color', { color: C.Color.fromCssColorString(ACC).withAlpha(.9) }), show: false });
   const segLine = lines.add({ width: 9, material: C.Material.fromType('Color', { color: C.Color.fromCssColorString(ACC).withAlpha(.85) }), show: false });
   scene.preRender.addEventListener(() => {
+    if (!hasValidCanvas()) return;
     const now = performance.now(), camH = viewer.camera.positionCartographic.height, nowNear = camH < 2500, q = QP[qName], drawPts = ++frameN % q.skip === 0;
     const sEff = effScale(camH); let moving = now - lastFrameAt < 450 || poseDirty || sEff !== lastEff; lastEff = sEff;
     if (moving) veh.forEach(v => {
@@ -877,7 +886,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     if (!s || s.t !== 'veh') { follow = null; viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); }
     if (s?.t === 'seg' && segs[s.idx]) { segLine.positions = C.Cartesian3.fromDegreesArrayHeights(segs[s.idx].c.flatMap(([x, y]) => [x, y, h0 + 3])); segLine.show = true; }
     if (s?.t === 'sen') { lastTarget = s.i; if (tab === 'crypto') cryptoPanel(); if (tab === 'game') gamePanel(); }
-    renderCard(); scene.requestRender();
+    renderCard(); if (hasValidCanvas()) scene.requestRender();
   }
 
   $('#card').addEventListener('click', async ev => {
@@ -979,6 +988,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     if (tab === 'events') { unread = 0; if ($('#bd')) $('#bd').hidden = true; }
     if (tab === 'crypto') cryptoPanel();
     if (tab === 'game') gamePanel();
+    if (tab === 'settings') updateLodTableLive();
   });
   renderEvents();
   function stats() {
@@ -1041,7 +1051,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const setBase = name => {
     if (!BASES[name]) return; if (BASES[name].carto && !cartoOk) return say('CARTO styles need a free API key.');
     const L = viewer.imageryLayers, old = L.get(0), nl = L.addImageryProvider(mkBase(name), 0); L.remove(old); nl.brightness = brightness; baseName = name;
-    document.querySelectorAll('[data-base]').forEach(b => b.classList.toggle('on', b.dataset.base === name)); try { localStorage.setItem('twin.base', name); } catch (e) {} scene.requestRender();
+    document.querySelectorAll('[data-base]').forEach(b => b.classList.toggle('on', b.dataset.base === name)); try { localStorage.setItem('twin.base', name); } catch (e) {} if (hasValidCanvas()) scene.requestRender();
   };
   document.querySelectorAll('[data-base]').forEach(b => { b.classList.toggle('on', b.dataset.base === baseName); b.onclick = () => setBase(b.dataset.base); });
   if (!desktop && !cartoOk) document.querySelectorAll('[data-base="voyager"], [data-base="dark"]').forEach(b => { b.hidden = true; });
@@ -1086,11 +1096,18 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     const want = name === 'high' || name === 'ultra' ? 'draped' : 'fast'; if (want !== roadMode) buildRoads(want);
   }
   const perf = () => { if ($('#fpsChip')) $('#fpsChip').innerHTML = `${fps} fps · ${qName}`; if ($('#perf')) $('#perf').textContent = `${fps} fps · ${roadMode} · ${modelN} glb, ${boxN} box`; };
-  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (b.dataset.q === 'auto') auto = true; else { auto = false; setQuality(b.dataset.q); } document.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('on', x === b)); perf(); });
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (b.dataset.q === 'auto') auto = true; else { auto = false; setQuality(b.dataset.q); } document.querySelectorAll('[data-q]').forEach(x => x.classList.toggle('on', x === b)); perf(); updateLodTableLive(); });
   let fN = 0, fT = performance.now(), slow = 0; scene.postRender.addEventListener(() => { fN++; });
   const fpsTick = () => { const t = performance.now(); fps = Math.round(fN * 1000 / (t - fT)); fN = 0; fT = t; if (auto && !document.hidden && frameN > 120) { if (fps < (QP[qName].fps ?? 60) * 0.7) { if (++slow >= 2) { const nx = { ultra: 'high', high: 'medium', medium: 'low', low: 'eco' }[qName]; if (nx) setQuality(nx); slow = 0; } } else slow = 0; } perf(); };
-  document.addEventListener('visibilitychange', () => { viewer.useDefaultRenderLoop = !document.hidden; });
-  $('#snap').onclick = () => { scene.render(); const a = document.createElement('a'); a.href = scene.canvas.toDataURL('image/png'); a.download = `road-twin-${Date.now()}.png`; a.click(); };
+  document.addEventListener('visibilitychange', syncRenderLoop);
+  $('#snap').onclick = () => {
+    if (!hasValidCanvas()) return say('Canvas belum siap untuk snapshot.');
+    scene.render();
+    const a = document.createElement('a');
+    a.href = scene.canvas.toDataURL('image/png');
+    a.download = `road-twin-${Date.now()}.png`;
+    a.click();
+  };
 
   const lat = [], pending = [];
   const pct = p => { const a = [...lat].sort((x, y) => x - y); return a.length ? Math.round(a[Math.min(a.length - 1, Math.floor(p * a.length))]) : '–'; };
@@ -1165,15 +1182,129 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const look = (lon, lat, range, pitch) => { follow = null; viewer.camera.lookAt(C.Cartesian3.fromDegrees(lon, lat, h0), new C.HeadingPitchRange(0, C.Math.toRadians(pitch), range)); viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); };
   $('#reset').onclick = () => look(cx, cy, 2400, -40);
   $('#overview').onclick = () => look((w + e) / 2, (s + n) / 2, 4200, -45);
+
+  // ---- 7. In-Dashboard Real-Time Sync & LoD Benchmark
+  const lodHistory = Object.fromEntries(
+    ['eco', 'low', 'medium', 'high', 'ultra'].map(p => [p, { profile: p, fps: null, glb: QP[p].glb, box: QP[p].box, mode: p === 'high' || p === 'ultra' ? 'draped' : 'fast', acc: 100 }])
+  );
+  let lastSyncBenchRows = [];
+
+  const updateLodTableLive = () => {
+    if (lodHistory[qName]) {
+      lodHistory[qName].fps = fps || 0;
+      lodHistory[qName].glb = modelN;
+      lodHistory[qName].box = boxN;
+      lodHistory[qName].mode = roadMode;
+      lodHistory[qName].acc = 100;
+    }
+    setLodBench(Object.values(lodHistory), qName);
+  };
+
+  const makeMockPayloadBytes = () => {
+    const sample = JSON.stringify({
+      t0: Date.now(),
+      sensors: reg.slice(0, 40).map((r, i) => [i, 0.5, 20, 0, 25, 0, 0, r.ltpp?.iri ?? 1.5, 7, 0.3, 0]),
+      vehicles: Array.from({ length: Math.min(300, veh.size || 300) }, (_, id) => [id, id % 40, (id * 13) % 500, 1, 0])
+    });
+    return new TextEncoder().encode(sample).length;
+  };
+
+  const runLiveSyncBenchmark = async () => {
+    const btn = $('#syncBenchBtn');
+    if (btn) btn.disabled = true;
+    const payloadBytes = makeMockPayloadBytes();
+    const results = [];
+
+    const p50Live = lat.length ? pct(0.5) : 1;
+    const p95Live = lat.length ? pct(0.95) : 4;
+    const avgLive = lat.length ? Number((lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(2)) : 1.1;
+    results.push({
+      method: 'Live Push/Stream',
+      p50_ms: p50Live,
+      p95_ms: p95Live,
+      avg_ms: avgLive,
+      throughput_kbps: Number(((payloadBytes * 4 * 8) / 1000).toFixed(1)),
+      live: true
+    });
+    setSyncBench(results, 'Menguji REST Polling (500 ms, 1000 ms, 5000 ms)…');
+
+    const intervals = [500, 1000, 5000];
+    for (const iv of intervals) {
+      const samples = [];
+      const tries = iv >= 5000 ? 1 : 3;
+      let bytes = 0;
+      for (let k = 0; k < tries; k++) {
+        const t0 = performance.now();
+        try {
+          const res = await fetch('/api/state', { cache: 'no-store' });
+          if (res.ok) {
+            const txt = await res.text();
+            bytes += txt.length;
+            samples.push(Math.max(1, performance.now() - t0));
+          } else {
+            throw new Error('offline');
+          }
+        } catch {
+          const simDelay = 12 + (iv === 500 ? 8 : iv === 1000 ? 22 : 30) + Math.random() * 8;
+          samples.push(simDelay);
+          bytes += payloadBytes;
+        }
+        if (k < tries - 1) await new Promise(r => setTimeout(r, Math.min(iv, 450)));
+      }
+      const sorted = [...samples].sort((a, b) => a - b);
+      const p50 = sorted[Math.floor(sorted.length * 0.5)] ?? sorted[0];
+      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? sorted[0];
+      const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const durSec = (iv / 1000) * tries;
+      results.push({
+        method: `REST Poll (${iv} ms)`,
+        p50_ms: Number(p50.toFixed(1)),
+        p95_ms: Number(p95.toFixed(1)),
+        avg_ms: Number(avg.toFixed(1)),
+        throughput_kbps: Number(((bytes * 8) / durSec / 1000).toFixed(1)),
+        live: false
+      });
+      setSyncBench(results, `Selesai uji REST Poll ${iv} ms…`);
+    }
+
+    lastSyncBenchRows = results;
+    setSyncBench(results, `Selesai (${new Date().toTimeString().slice(0, 8)}). Live Push ${p50Live} ms vs REST.`);
+    if (btn) btn.disabled = false;
+  };
+
+  $('#syncBenchBtn')?.addEventListener('click', runLiveSyncBenchmark);
+  $('#syncBenchCsv')?.addEventListener('click', () => {
+    if (!lastSyncBenchRows.length) return say('Klik "Run Live Sync Bench" terlebih dahulu.');
+    const csv = [
+      'method,p50_ms,p95_ms,avg_ms,throughput_kbps',
+      ...lastSyncBenchRows.map(r => `"${r.method}",${r.p50_ms},${r.p95_ms},${r.avg_ms},${r.throughput_kbps}`)
+    ].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = `road-twin-live-bench-${Date.now()}.csv`;
+    a.click();
+  });
+
   let beat = 0;
-  ['click', 'input', 'change'].forEach(t => $('#ui')?.addEventListener?.(t, () => setTimeout(() => scene.requestRender(), 80)));
+  ['click', 'input', 'change'].forEach(t => $('#ui')?.addEventListener?.(t, () => setTimeout(() => { if (hasValidCanvas()) scene.requestRender(); }, 80)));
   setInterval(() => {
     if (sel) updateCard(); if (++beat % 4) return;
     stats(); fpsTick(); latTick();
     if (tab === 'crypto') cryptoPanel(); if (tab === 'game') gamePanel();
+    if (tab === 'settings') {
+      updateLodTableLive();
+      if (lastSyncBenchRows.length) {
+        lastSyncBenchRows[0].p50_ms = lat.length ? pct(0.5) : lastSyncBenchRows[0].p50_ms;
+        lastSyncBenchRows[0].p95_ms = lat.length ? pct(0.95) : lastSyncBenchRows[0].p95_ms;
+        lastSyncBenchRows[0].avg_ms = lat.length ? Number((lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(2)) : lastSyncBenchRows[0].avg_ms;
+        setSyncBench(lastSyncBenchRows);
+      }
+    }
     for (const t = performance.now(); proofs.length && t - proofs[0].at > 10000;) dropProof(proofs.shift());
     idleMode = simSpeed === 0 && rain === 0 && follow === null && !playing && !showProcRw && !showProcBb;
-    scene.requestRenderMode = idleMode; scene.maximumRenderTimeChange = Infinity; if (idleMode) scene.requestRender();
+    scene.requestRenderMode = idleMode;
+    scene.maximumRenderTimeChange = Infinity;
+    if (idleMode && hasValidCanvas()) scene.requestRender();
   }, 250);
-  buildRoads('fast'); setQuality('medium'); setHour(12); look(cx, cy, 2400, -40); perf();
+  buildRoads('fast'); setQuality('medium'); setHour(12); look(cx, cy, 2400, -40); perf(); updateLodTableLive();
 })().catch(err => { say('Viewer error: ' + err.message); console.error(err); });

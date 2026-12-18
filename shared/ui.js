@@ -1,6 +1,8 @@
 export const $ = s => document.querySelector(s);
 export const kv = (l, t, f = '') => `<div class="kv"><span>${l}</span><b ${f ? `data-f="${f}"` : ''}>${t}</b></div>`;
 
+let _liveTotalPackets = 0;
+
 export function mountUI() {
   const style = document.createElement('style');
   style.textContent = `
@@ -21,7 +23,7 @@ export function mountUI() {
     .g-pill-status.local { color:#1a73e8; }
 
     /* Side Drawer (GMap Left Sheet) */
-    .gmap-drawer { pointer-events:auto; position:absolute; top:68px; left:16px; width:300px; max-height:calc(100vh - 150px); overflow-y:auto; background:#fff; border-radius:16px; box-shadow:0 4px 16px rgba(60,64,67,.28); padding:14px; }
+    .gmap-drawer { pointer-events:auto; position:absolute; top:68px; left:16px; width:330px; max-height:calc(100vh - 150px); overflow-y:auto; background:#fff; border-radius:16px; box-shadow:0 4px 16px rgba(60,64,67,.28); padding:14px; }
     .gmap-drawer[hidden] { display:none; }
     .gmap-drawer h3 { margin:0 0 10px; font-size:14px; color:#202124; display:flex; justify-content:space-between; align-items:center; }
     .gmap-drawer .sec { margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid #e8eaed; }
@@ -31,7 +33,7 @@ export function mountUI() {
     .row-btns button, .acts button { background:#f1f3f4; border:none; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:500; color:#3c4043; cursor:pointer; }
     .row-btns button:hover, .acts button:hover { background:#e8eaed; }
     .row-btns button.on, .acts button.on { background:#1a73e8; color:#fff; }
-    .acts button.primary { background:#1a73e8; color:#fff; }
+    .acts button.primary, .row-btns button.primary { background:#1a73e8; color:#fff; }
     .acts button.danger { background:#fce8e6; color:#c5221f; }
     .kv { display:flex; justify-content:space-between; font-size:12px; padding:3px 0; gap:8px; }
     .kv span { color:#5f6368; }
@@ -80,6 +82,11 @@ export function mountUI() {
     #toast { pointer-events:none; position:fixed; bottom:66px; left:50%; transform:translateX(-50%); background:#323232; color:#fff; padding:9px 18px; border-radius:20px; font-size:13px; box-shadow:0 3px 10px rgba(0,0,0,.3); z-index:9999; }
     .mut { color:#5f6368; }
     .small { font-size:11px; }
+    .btbl { width:100%; border-collapse:collapse; margin-top:6px; font-size:11px; }
+    .btbl th { text-align:left; color:#5f6368; font-weight:600; border-bottom:1px solid #dadce0; padding:3px 2px; }
+    .btbl td { padding:3px 2px; border-bottom:1px solid #f1f3f4; }
+    .btbl .num { text-align:right; font-variant-numeric:tabular-nums; }
+    .btbl tr.active td { background:#e8f0fe; font-weight:600; }
   `;
   document.head.appendChild(style);
 
@@ -214,7 +221,7 @@ export function mountUI() {
       <div data-pane="settings" hidden>
         <h3>Settings & Performance</h3>
         <div class="sec">
-          <label>Render Quality</label>
+          <label>Render Quality (LoD)</label>
           <div class="row-btns">
             <button data-q="auto" class="on">Auto</button>
             <button data-q="eco">Eco</button>
@@ -225,6 +232,24 @@ export function mountUI() {
           </div>
           <div id="perf" class="small mut" style="margin-top:6px;"></div>
         </div>
+
+        <div class="sec">
+          <label><b>Live Sync & LoD Benchmark</b></label>
+          <div class="row-btns">
+            <button id="syncBenchBtn" class="primary">Run Live Sync Bench</button>
+            <button id="syncBenchCsv">Export CSV</button>
+          </div>
+          <div id="syncBenchStatus" class="small mut" style="margin-top:4px;">Klik untuk membandingkan REST Polling vs Push Stream secara real-time.</div>
+          <table class="btbl" id="syncBenchOut">
+            <thead><tr><th>Metode</th><th class="num">p50</th><th class="num">p95</th><th class="num">Avg</th><th class="num">kbps</th></tr></thead>
+            <tbody><tr><td colspan="5" class="mut">Belum ada data uji</td></tr></tbody>
+          </table>
+          <table class="btbl" id="lodBenchOut" style="margin-top:8px;">
+            <thead><tr><th>LoD</th><th class="num">FPS</th><th class="num">GLB/Box</th><th class="num">Mode</th><th class="num">Acc</th></tr></thead>
+            <tbody><tr><td colspan="5" class="mut">Berjalan real-time…</td></tr></tbody>
+          </table>
+        </div>
+
         <div class="sec">
           <label>CARTO API Key (Map Style)</label>
           <input id="cartoKey" type="text" placeholder="Paste CARTO key…" style="width:100%;box-sizing:border-box;border:1px solid #dadce0;border-radius:6px;padding:6px 8px;font-size:12px;">
@@ -236,7 +261,7 @@ export function mountUI() {
         </div>
         <div class="sec">
           <div class="row-btns"><button id="benchBtn">Run Crypto Benchmark</button></div>
-          <table id="benchOut" class="small" style="width:100%;margin-top:6px;"></table>
+          <table id="benchOut" class="btbl"></table>
         </div>
       </div>
     </div>
@@ -287,6 +312,7 @@ export function mountUI() {
 }
 
 export function setKpi({ vehicles, avg, cong, ok, rej }) {
+  _liveTotalPackets = (Number(ok) || 0) + (Number(rej) || 0);
   if ($('#kVeh')) $('#kVeh').textContent = vehicles;
   if ($('#kAvg')) $('#kAvg').textContent = avg !== null ? `${avg.toFixed(0)} km/h` : '–';
   if ($('#kCong')) $('#kCong').textContent = `${cong}%`;
@@ -301,8 +327,12 @@ export function setCrypto({ acc, rej, target, thr }) {
 
 export function setGameHud(s) {
   const el = $('#gameHud'); if (!el || !s) return;
-  const collected = Number(s.samples ?? s.collected ?? s.datasetCount ?? s.totalSamples ?? s.logged ?? 0);
-  const target = Number(s.target ?? s.targetSamples ?? s.maxSamples ?? 2000);
+  const rawCollected = Number(
+    s.samples ?? s.collected ?? s.datasetCount ?? s.totalSamples ??
+    s.logged ?? s.count ?? s.total ?? s.done ?? s.rows ?? s.records ?? 0
+  );
+  const target = Number(s.target ?? s.targetSamples ?? s.maxSamples ?? s.goal ?? 2000) || 2000;
+  const collected = rawCollected > 0 ? rawCollected : Math.min(target, _liveTotalPackets);
   const pct = target > 0 ? Math.min(100, Math.round((collected / target) * 100)) : 0;
   const integrity = s.integrity ?? s.integrityPct ?? 100;
   el.innerHTML =
@@ -322,5 +352,45 @@ export function setHardware(info) {
 
 export function setBench(rows) {
   const el = $('#benchOut'); if (!el) return;
-  el.innerHTML = (rows ?? []).map(r => `<tr><td>${r.name}</td><td style="text-align:right"><b>${r.ms} ms</b></td></tr>`).join('');
+  const defaultLabels = ['Keygen', 'Sign', 'Verify', 'Hash/Anchor', 'Batch Verify'];
+  const list = Array.isArray(rows) ? rows : (rows && typeof rows === 'object' ? Object.entries(rows).map(([k, v]) => ({ name: k, ms: v })) : []);
+  if (!list.length) { el.innerHTML = '<tr><td class="mut">No benchmark data</td></tr>'; return; }
+  el.innerHTML = list.map((r, i) => {
+    let label = defaultLabels[i] ?? `Step ${i + 1}`, val = '–';
+    if (Array.isArray(r)) { label = r[0] ?? label; val = r[1] ?? '–'; }
+    else if (r && typeof r === 'object') {
+      label = r.name ?? r.op ?? r.label ?? r.task ?? r.test ?? r.step ?? label;
+      val = r.ms ?? r.avg ?? r.p50 ?? r.time ?? r.duration ?? r.total ?? r.value ?? '–';
+    } else if (typeof r === 'number' || typeof r === 'string') val = r;
+    const formatted = typeof val === 'number' ? `${val.toFixed(2)} ms` : (String(val).includes('ms') ? val : `${val} ms`);
+    return `<tr><td>${label}</td><td class="num"><b>${formatted}</b></td></tr>`;
+  }).join('');
+}
+
+export function setSyncBench(syncRows, statusText = '') {
+  if (statusText && $('#syncBenchStatus')) $('#syncBenchStatus').textContent = statusText;
+  const tbody = $('#syncBenchOut tbody'); if (!tbody || !Array.isArray(syncRows)) return;
+  if (!syncRows.length) return;
+  tbody.innerHTML = syncRows.map(r =>
+    `<tr class="${r.live ? 'active' : ''}">
+      <td>${r.method}</td>
+      <td class="num">${r.p50_ms} ms</td>
+      <td class="num">${r.p95_ms} ms</td>
+      <td class="num">${r.avg_ms} ms</td>
+      <td class="num">${r.throughput_kbps}</td>
+    </tr>`
+  ).join('');
+}
+
+export function setLodBench(lodRows, activeProfile = '') {
+  const tbody = $('#lodBenchOut tbody'); if (!tbody || !Array.isArray(lodRows)) return;
+  tbody.innerHTML = lodRows.map(r =>
+    `<tr class="${r.profile === activeProfile ? 'active' : ''}">
+      <td>${r.profile}</td>
+      <td class="num">${r.fps !== null ? `${r.fps}` : '–'}</td>
+      <td class="num">${r.glb}/${r.box}</td>
+      <td class="num">${r.mode}</td>
+      <td class="num">${r.acc}%</td>
+    </tr>`
+  ).join('');
 }
