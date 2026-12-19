@@ -11,9 +11,17 @@ const unpacked = p => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.
 const appDir = unpacked(here), root = app.isPackaged ? process.resourcesPath : here;       // data, models and keys live next to the app
 const rendererDir = path.join(appDir, 'renderer'), SMOKE = process.argv.includes('--smoke');
 
-// Use the whole machine: prefer the fast GPU, rasterise on the GPU, and optionally lift the 60 fps limit (npm run start:uncapped).
-for (const s of ['ignore-gpu-blocklist', 'enable-gpu-rasterization', 'enable-zero-copy', 'force_high_performance_gpu']) app.commandLine.appendSwitch(s);
+// GPU flags: hindari enable-zero-copy di Linux karena memicu GL_INVALID_FRAMEBUFFER_OPERATION (0x0 framebuffer)
+const gpuSwitches = process.platform === 'linux'
+  ? ['ignore-gpu-blocklist', 'enable-gpu-rasterization', 'force_high_performance_gpu']
+  : ['ignore-gpu-blocklist', 'enable-gpu-rasterization', 'enable-zero-copy', 'force_high_performance_gpu'];
+for (const s of gpuSwitches) app.commandLine.appendSwitch(s);
+if (process.platform === 'linux' && !SMOKE) {
+  app.commandLine.appendSwitch('use-gl', 'angle');
+  app.commandLine.appendSwitch('use-angle', 'gl');
+}
 if (process.argv.includes('--uncapped')) { app.commandLine.appendSwitch('disable-frame-rate-limit'); app.commandLine.appendSwitch('disable-gpu-vsync'); }
+
 // Identify the app to tile servers (OpenStreetMap asks for this and blocks generic browser / Electron agents). Put your own contact in
 // ROADTWIN_CONTACT or in settings.json in the app's user-data folder: { "contact": "you@example.com" }.
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
@@ -49,10 +57,10 @@ function registerProtocol() {   // twin://app/<path>: page, data, models and Ces
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1600, height: 950, minWidth: 900, minHeight: 600, backgroundColor: '#0b1117', show: false, title: 'Road Twin',
+    width: 1600, height: 950, minWidth: 900, minHeight: 600, backgroundColor: '#0b1117', show: !SMOKE, title: 'Road Twin',
     webPreferences: { preload: path.join(appDir, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, webgl: true },
   });
-  win.removeMenu(); win.once('ready-to-show', () => { if (!SMOKE) win.show(); });
+  win.removeMenu();
   win.loadURL(SMOKE ? 'twin://app/smoke.html' + (process.argv.includes('--smoke-tiles') ? '?tiles=1' : '') : 'twin://app/index.html');
 }
 
@@ -80,6 +88,7 @@ if (SMOKE) {
 app.whenReady().then(() => {
   const tiles = registerTileProxy({ protocol, net, cacheDir: path.join(app.getPath('userData'), 'tile-cache'), userAgent: USER_AGENT, getCartoKey: () => cartoKey, onBlocked: (host, status) => { console.log(`[tiles] ${host} keeps refusing this app (HTTP ${status})`); win?.webContents.send('tiles-blocked', host); } });
   if (SMOKE) { ipcMain.handle('tile-stats', () => ({ ...tiles, settings: fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile, 'utf8') : '', settingsMode: fs.existsSync(settingsFile) ? (fs.statSync(settingsFile).mode & 0o777).toString(8) : '' })); }
-  registerProtocol(); startSimulation(); createWindow(); });
+  registerProtocol(); startSimulation(); createWindow();
+});
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { try { sim?.kill(); } catch (e) { /* already gone */ } });

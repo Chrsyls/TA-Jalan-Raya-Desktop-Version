@@ -1,6 +1,8 @@
 // scripts/fetch-its-roads.mjs
-// Mapping ulang jaringan jalan dalam kampus ITS Surabaya +
-// Tata ulang persebaran: 40 Sensor LTPP, Billboard (status sewa, harga, revenue, crypto-ready), & Zona Roadwork
+// Mapping ulang jaringan jalan dalam kampus ITS Surabaya:
+// - Koridor penuh Jalan Raya ITS, Bundaran ITS, Bundaran Timur, Jalan Teknik Kelautan, & jalan dalam ITS utuh tersambung
+// - Memangkas dead-end stub ke utara di koridor Jl. Raya ITS / Bundaran ITS
+// - Menghapus jalan permukiman luar kampus & jembatan/seberang selatan Jl. Arief Rahman Hakim
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,12 +10,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../data');
 
-// Bounding box ketat area dalam kampus ITS Sukolilo, Surabaya
+// Bounding box area kampus ITS Sukolilo + Perumdos ITS + koridor penuh Jl. Raya ITS & Jl. Arief Rahman Hakim
 const ITS_BBOX = {
-  south: -7.2878,
-  west: 112.7895,
-  north: -7.2748,
-  east: 112.8012
+  south: -7.2916,
+  west: 112.7892,
+  north: -7.2738,
+  east: 112.8025
 };
 
 const ALLOWED_HIGHWAYS = new Set([
@@ -26,9 +28,43 @@ const ALLOWED_HIGHWAYS = new Set([
   'unclassified',
   'residential',
   'living_street',
-  'service'
+  'service',
+  'road'
 ]);
 
+const NON_VEHICLE_HIGHWAYS = new Set([
+  'footway',
+  'steps',
+  'cycleway',
+  'path',
+  'corridor',
+  'bridleway'
+]);
+
+// Daftar nama jalan luar kampus yang dihapus
+const EXCLUDED_ROAD_PATTERNS = [
+  /kejaw[ae]n\s+putih\s+tambak/i,
+  /kejawan\s+gebang/i,
+  /kh\.?\s*ahmad\s+dahlan/i,
+  /keputih/i,
+  /puri\s+sukolilo/i,
+  /sukolilo\s+(barat|dian|regency|park|indah)/i,
+  /rsgm/i,
+  /hang\s+tuah/i,
+  /wisma\s+permai/i,
+  /tegal\s+mulyorejo/i,
+  /mulyorejo/i,
+  /kalisari/i,
+  /kertajaya\s+indah\s+(timur|regency)/i,
+  /^jalan\s+hidrodinamika$/i,
+  /gebang\s+lor/i,
+  /gebang\s+wetan/i
+];
+
+// Whitelist jalan utama & jalan internal ITS agar tidak pernah terpotong filter pinggir
+const KEEP_ITS_ROAD_RE = /^(jalan\s+(raya\s+its|teknik|its|ilmu|despro|t\.?\s*komputer|bundaran\s+robotika)|bundaran\s+its|main\s*spine)/i;
+const RAYA_ITS_RE = /jalan\s+raya\s+its|bundaran\s+its/i;
+const ARH_NAME_RE = /arief\s+rahman\s+hakim/i;
 const Q = 1e6;
 
 function haversineM(lat1, lon1, lat2, lon2) {
@@ -62,13 +98,146 @@ function offsetPoint(lon, lat, headingDeg, sideOffsetM) {
   return [Number((lon + dLon).toFixed(6)), Number((lat + dLat).toFixed(6))];
 }
 
-function isInsideITS(lat, lon) {
-  return (
-    lat >= ITS_BBOX.south &&
-    lat <= ITS_BBOX.north &&
-    lon >= ITS_BBOX.west &&
-    lon <= ITS_BBOX.east
+// Bangun garis batas selatan tepat sepanjang sisi selatan Jalan Arief Rahman Hakim dari data OSM
+function buildArhSouthBoundary(ways) {
+  const buckets = new Map();
+  const binSize = 0.0002;
+
+  for (const way of ways) {
+    if (!way.tags?.name || !ARH_NAME_RE.test(way.tags.name)) continue;
+    for (const pt of way.geometry) {
+      if (pt.lon < ITS_BBOX.west || pt.lon > ITS_BBOX.east) continue;
+      if (pt.lat < ITS_BBOX.south || pt.lat > ITS_BBOX.north) continue;
+      const bin = Math.round(pt.lon / binSize);
+      const prev = buckets.get(bin);
+      if (!prev || pt.lat < prev.lat) {
+        buckets.set(bin, { lon: pt.lon, lat: pt.lat });
+      }
+    }
+  }
+
+  const pts = [...buckets.values()].sort((a, b) => a.lon - b.lon);
+  if (!pts.length) {
+    return lon => -7.29035 + (lon - 112.7900) * -0.075;
+  }
+
+  return lon => {
+    if (lon <= pts[0].lon) return pts[0].lat;
+    if (lon >= pts[pts.length - 1].lon) return pts[pts.length - 1].lat;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (lon >= a.lon && lon <= b.lon) {
+        const t = (lon - a.lon) / Math.max(1e-9, b.lon - a.lon);
+        return a.lat + (b.lat - a.lat) * t;
+      }
+    }
+    return pts[pts.length - 1].lat;
+  };
+}
+
+// Bangun garis batas utara tepat sepanjang sisi utara koridor Jalan Raya ITS
+function buildRayaItsNorthBoundary(ways) {
+  const buckets = new Map();
+  const binSize = 0.00025;
+
+  for (const way of ways) {
+    const isRayaIts = Boolean(way.tags?.name && /jalan\s+raya\s+its/i.test(way.tags.name));
+    if (!isRayaIts) continue;
+    for (const pt of way.geometry) {
+      if (pt.lon < 112.7902 || pt.lon > ITS_BBOX.east) continue;
+      if (pt.lat < -7.2775 || pt.lat > ITS_BBOX.north) continue;
+      const bin = Math.round(pt.lon / binSize);
+      const prev = buckets.get(bin);
+      if (!prev || pt.lat > prev.lat) {
+        buckets.set(bin, { lon: pt.lon, lat: pt.lat });
+      }
+    }
+  }
+
+  const pts = [...buckets.values()].sort((a, b) => a.lon - b.lon);
+  if (!pts.length) {
+    return lon => -7.27565 + (lon - 112.7902) * 0.215;
+  }
+
+  return lon => {
+    if (lon <= pts[0].lon) return pts[0].lat;
+    if (lon >= pts[pts.length - 1].lon) return pts[pts.length - 1].lat;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (lon >= a.lon && lon <= b.lon) {
+        const t = (lon - a.lon) / Math.max(1e-9, b.lon - a.lon);
+        return a.lat + (b.lat - a.lat) * t;
+      }
+    }
+    return pts[pts.length - 1].lat;
+  };
+}
+
+// Zona luar kampus yang harus dibuang (termasuk segmen tanpa nama di pinggir peta)
+function isExcludedZone(lat, lon, tags = {}, arhLatAt = null, northLatAt = null) {
+  const name = tags?.name || '';
+  const isArh = Boolean(name && ARH_NAME_RE.test(name));
+  const isRayaIts = Boolean(name && RAYA_ITS_RE.test(name));
+  const isRoundabout = tags?.junction === 'roundabout';
+
+  // 0. Kertajaya Indah Regency & bundaran kecilnya di selatan Bundaran ITS
+  if (lon < 112.79055 && lat < -7.27968 && lat > -7.2855) return true;
+
+  // 1. Batas selatan Jl. Arief Rahman Hakim berlaku ketat untuk semua jalan non-ARH
+  if (!isArh && arhLatAt) {
+    const arhLat = arhLatAt(lon);
+    if (lat < arhLat - 0.00004) return true;
+  }
+
+  // 2. Batas utara Jl. Raya ITS: hapus cabang buntu ke utara & akses ke Jl. Kalisari Damen / Pasar Krempyeng
+  if (!isRayaIts && northLatAt && lon >= 112.7902) {
+    const maxNorthLat = northLatAt(lon);
+    const tol = isRoundabout ? 0.00035 : 0.00007;
+    if (lat > maxNorthLat + tol) return true;
+  }
+
+  const isProtectedItsRoad = Boolean(
+    (name && KEEP_ITS_ROAD_RE.test(name)) ||
+    isRoundabout
   );
+
+  // Jalan internal ITS yang masuk whitelist tidak dipotong oleh zona permukiman luar
+  if (isProtectedItsRoad) {
+    if (lon > 112.8022 && lat > -7.2765) return true;
+    return false;
+  }
+
+  // 3. Timur laut: blok permukiman Kejawan/Kejawen Putih Tambak
+  if (lon > 112.79965 && lat > -7.2793) return true;
+
+  // 4. Barat: jalan perumahan Blok P / XVIII di sebelah barat Jalan Raya ITS
+  if (lon < 112.78975 && lat > -7.27935) return true;
+
+  // 5. Barat tengah: potongan jalan buntu di luar tepi barat
+  if (lon < 112.7901 && lat < -7.28415 && lat > -7.2896) return true;
+
+  // 6. Tenggara: blok permukiman Keputih, Kejawan Gebang, Jl. Hidrodinamika luar, & Jl. KH. Ahmad Dahlan
+  if (lat < -7.2870 && lon > 112.79775) return true;
+  if (lat < -7.28445 && lat >= -7.2870) {
+    const seLonLimit = lat > -7.2862
+      ? 112.80025 + ((lat - (-7.28445)) / (-7.2862 - (-7.28445))) * (112.79976 - 112.80025)
+      : 112.79955;
+    if (lon > seLonLimit) return true;
+  }
+
+  return false;
+}
+
+function isInsideITS(lat, lon, tags = {}, arhLatAt = null, northLatAt = null) {
+  if (
+    lat < ITS_BBOX.south ||
+    lat > ITS_BBOX.north ||
+    lon < ITS_BBOX.west ||
+    lon > ITS_BBOX.east
+  ) {
+    return false;
+  }
+  return !isExcludedZone(lat, lon, tags, arhLatAt, northLatAt);
 }
 
 function selectEvenlySpaced(candidates, count, minDistanceM = 55, existing = []) {
@@ -114,6 +283,28 @@ function selectEvenlySpaced(candidates, count, minDistanceM = 55, existing = [])
   return selected;
 }
 
+function isDriveableWay(tags) {
+  const hw = tags?.highway;
+  if (!hw) return false;
+
+  const isRoundabout = tags.junction === 'roundabout';
+  const isProtectedIts = Boolean(tags.name && KEEP_ITS_ROAD_RE.test(tags.name));
+
+  // Buang jalan luar kampus berdasarkan nama (kecuali bundaran utama koridor ITS)
+  if (!isRoundabout && !isProtectedIts && tags.name && EXCLUDED_ROAD_PATTERNS.some(re => re.test(tags.name))) {
+    return false;
+  }
+
+  if (ALLOWED_HIGHWAYS.has(hw)) return true;
+
+  // Sertakan Main Spine ITS / jalan kampus utama & jembatan dalam kampus
+  const isMainSpine = Boolean(tags.name && /main\s*spine|jembatan|bridge/i.test(tags.name));
+  const isBridge = Boolean(tags.bridge && tags.bridge !== 'no');
+  if (isMainSpine && !NON_VEHICLE_HIGHWAYS.has(hw)) return true;
+  if (isBridge && !NON_VEHICLE_HIGHWAYS.has(hw)) return true;
+  return false;
+}
+
 function parseOsmXml(xml) {
   const nodes = new Map();
   const nodeRe = /<node\b([^>]*?)\/?\s*>/g;
@@ -124,7 +315,7 @@ function parseOsmXml(xml) {
     const lat = parseFloat(attrs.match(/\blat="([^"]+)"/)?.[1]);
     const lon = parseFloat(attrs.match(/\blon="([^"]+)"/)?.[1]);
     if (id && Number.isFinite(lat) && Number.isFinite(lon)) {
-      nodes.set(id, { lat, lon });
+      nodes.set(id, { id, lat, lon });
     }
   }
 
@@ -141,7 +332,7 @@ function parseOsmXml(xml) {
       tags[tm[1]] = tm[2];
     }
 
-    if (!tags.highway || !ALLOWED_HIGHWAYS.has(tags.highway)) continue;
+    if (!isDriveableWay(tags)) continue;
 
     const geometry = [];
     const ndRe = /<nd\b[^>]*\bref="([^"]+)"/g;
@@ -162,7 +353,7 @@ function parseOsmXml(xml) {
 async function fetchWays() {
   const bboxParam = `${ITS_BBOX.west},${ITS_BBOX.south},${ITS_BBOX.east},${ITS_BBOX.north}`;
   const url = `https://api.openstreetmap.org/api/0.6/map?bbox=${bboxParam}`;
-  console.log(`Mengambil data jalan ITS dari OSM API v0.6: ${url} ...`);
+  console.log(`Mengambil data jalan ITS dari OSM API v0.6...`);
 
   const res = await fetch(url, {
     headers: {
@@ -176,14 +367,245 @@ async function fetchWays() {
   return parseOsmXml(xml);
 }
 
+// Sambung otomatis celah pendek (<= 10 m) pada ujung jalan buntu / gerbang di dalam kampus
+function stitchNearbyDeadEnds(rawPacked, rawMeta, nodeCoords, getHwIdx, getNmIdx, arhLatAt, northLatAt) {
+  const adj = new Map();
+  const addAdj = (u, v) => {
+    if (!adj.has(u)) adj.set(u, new Set());
+    if (!adj.has(v)) adj.set(v, new Set());
+    adj.get(u).add(v);
+    adj.get(v).add(u);
+  };
+  for (const seg of rawPacked) addAdj(seg[5], seg[6]);
+
+  const isWithinHops = (start, target, maxHops = 3) => {
+    if (start === target) return true;
+    const seen = new Set([start]);
+    let frontier = [start];
+    for (let h = 0; h < maxHops && frontier.length; h++) {
+      const next = [];
+      for (const u of frontier) {
+        for (const v of adj.get(u) || []) {
+          if (v === target) return true;
+          if (!seen.has(v)) {
+            seen.add(v);
+            next.push(v);
+          }
+        }
+      }
+      frontier = next;
+    }
+    return false;
+  };
+
+  const allNodes = [...nodeCoords.entries()];
+  const hi = getHwIdx('unclassified');
+  const ni = getNmIdx('Jalan ITS (connector)');
+  let stitched = 0;
+
+  for (const [u, posU] of allNodes) {
+    const degU = adj.get(u)?.size || 0;
+    if (degU !== 1) continue;
+    // Jangan sambung ujung di tepi selatan (ARH) atau tepi utara (Jl. Raya ITS)
+    if (arhLatAt && posU.lat < arhLatAt(posU.lon) + 0.00012) continue;
+    if (northLatAt && posU.lon >= 112.7902 && posU.lat > northLatAt(posU.lon) - 0.00005) continue;
+
+    let bestV = null;
+    let bestPos = null;
+    let bestDist = 10.5;
+
+    for (const [v, posV] of allNodes) {
+      if (v === u) continue;
+      if (Math.abs(posU.lat - posV.lat) > 0.00012 || Math.abs(posU.lon - posV.lon) > 0.00012) continue;
+      const d = haversineM(posU.lat, posU.lon, posV.lat, posV.lon);
+      if (d < 0.8 || d >= bestDist) continue;
+      if (isWithinHops(u, v, 3)) continue;
+      bestDist = d;
+      bestV = v;
+      bestPos = posV;
+    }
+
+    if (bestV !== null) {
+      const pts = [[posU.lon, posU.lat], [bestPos.lon, bestPos.lat]];
+      const qx0 = Math.round(pts[0][0] * Q), qy0 = Math.round(pts[0][1] * Q);
+      const qx1 = Math.round(pts[1][0] * Q), qy1 = Math.round(pts[1][1] * Q);
+      const xy = [qx0, qy0, qx1 - qx0, qy1 - qy0];
+      const len10 = Math.max(10, Math.round(bestDist * 10));
+      const iri10 = 13;
+      const heading = Number(bearingDeg(pts[0][0], pts[0][1], pts[1][0], pts[1][1]).toFixed(1));
+
+      rawPacked.push([hi, ni, len10, 1, 0, u, bestV, iri10, ...xy]);
+      rawMeta.push({
+        id: rawMeta.length,
+        name: 'Jalan ITS (connector)',
+        hw: 'unclassified',
+        isBridge: false,
+        length: bestDist,
+        lon: (pts[0][0] + pts[1][0]) / 2,
+        lat: (pts[0][1] + pts[1][1]) / 2,
+        heading,
+        pts
+      });
+      addAdj(u, bestV);
+      stitched++;
+    }
+  }
+
+  return stitched;
+}
+
+// Pangkas cabang buntu (dead-end stub) yang menjorok ke utara di koridor Jl. Raya ITS & sekitar Bundaran ITS
+function pruneNorthernBoundaryStubs(rawPacked, rawMeta, northLatAt) {
+  const removed = new Set();
+  let totalRemoved = 0;
+
+  for (let pass = 0; pass < 6; pass++) {
+    const deg = new Map();
+    for (let i = 0; i < rawPacked.length; i++) {
+      if (removed.has(i)) continue;
+      const u = rawPacked[i][5], v = rawPacked[i][6];
+      deg.set(u, (deg.get(u) || 0) + 1);
+      deg.set(v, (deg.get(v) || 0) + 1);
+    }
+
+    let removedThisPass = 0;
+    for (let i = 0; i < rawPacked.length; i++) {
+      if (removed.has(i)) continue;
+      const u = rawPacked[i][5], v = rawPacked[i][6];
+      const du = deg.get(u) || 0, dv = deg.get(v) || 0;
+      if (du !== 1 && dv !== 1) continue;
+
+      const meta = rawMeta[i];
+      const pts = meta.pts;
+      if (!pts || pts.length < 2) continue;
+
+      let tip, base;
+      if (du === 1 && dv > 1) {
+        tip = pts[0];
+        base = pts[pts.length - 1];
+      } else if (dv === 1 && du > 1) {
+        tip = pts[pts.length - 1];
+        base = pts[0];
+      } else {
+        tip = pts[0][1] >= pts[pts.length - 1][1] ? pts[0] : pts[pts.length - 1];
+        base = tip === pts[0] ? pts[pts.length - 1] : pts[0];
+      }
+
+      const northRef = northLatAt ? northLatAt(tip[0]) : -7.2756;
+      const inNorthCorridor = tip[1] >= northRef - 0.00065;
+      const nearBundaran = tip[0] < 112.7935 && tip[1] > -7.2802;
+      if (!inNorthCorridor && !nearBundaran) continue;
+
+      const pointsNorth = tip[1] > base[1] + 0.00003;
+      const tipAboveNorth = tip[1] > northRef - 0.00003;
+      const isShortBundaranStub = nearBundaran && meta.length < 25;
+
+      if ((pointsNorth && meta.length < 180) || (tipAboveNorth && meta.length < 180) || isShortBundaranStub) {
+        removed.add(i);
+        removedThisPass++;
+        totalRemoved++;
+      }
+    }
+
+    if (!removedThisPass) break;
+  }
+
+  if (!totalRemoved) return { packed: rawPacked, meta: rawMeta, pruned: 0 };
+
+  const packed = [];
+  const meta = [];
+  for (let i = 0; i < rawPacked.length; i++) {
+    if (removed.has(i)) continue;
+    packed.push(rawPacked[i]);
+    meta.push({ ...rawMeta[i], id: packed.length - 1 });
+  }
+  return { packed, meta, pruned: totalRemoved };
+}
+
+// Hapus potongan/fragmen jalan kecil yang terisolasi dari jaringan utama kampus ITS
+function filterConnectedMainNetwork(rawPacked, rawMeta) {
+  const adj = new Map();
+  const addEdge = (u, v, segIdx) => {
+    if (!adj.has(u)) adj.set(u, []);
+    if (!adj.has(v)) adj.set(v, []);
+    adj.get(u).push({ to: v, segIdx });
+    adj.get(v).push({ to: u, segIdx });
+  };
+
+  for (let i = 0; i < rawPacked.length; i++) {
+    const from = rawPacked[i][5];
+    const to = rawPacked[i][6];
+    addEdge(from, to, i);
+  }
+
+  const visitedNodes = new Set();
+  const components = [];
+
+  for (const startNode of adj.keys()) {
+    if (visitedNodes.has(startNode)) continue;
+    const queue = [startNode];
+    visitedNodes.add(startNode);
+    const segSet = new Set();
+
+    while (queue.length) {
+      const u = queue.shift();
+      for (const edge of adj.get(u) || []) {
+        segSet.add(edge.segIdx);
+        if (!visitedNodes.has(edge.to)) {
+          visitedNodes.add(edge.to);
+          queue.push(edge.to);
+        }
+      }
+    }
+
+    let totalLen = 0;
+    for (const idx of segSet) totalLen += rawMeta[idx].length;
+    components.push({ segs: segSet, totalLen });
+  }
+
+  components.sort((a, b) => b.segs.size - a.segs.size);
+  if (!components.length) return { packed: rawPacked, meta: rawMeta, dropped: 0 };
+
+  const keepIndices = new Set();
+  components.forEach((comp, idx) => {
+    if (idx === 0 || (comp.segs.size >= 8 && comp.totalLen >= 400)) {
+      for (const sIdx of comp.segs) keepIndices.add(sIdx);
+    }
+  });
+
+  const packed = [];
+  const meta = [];
+  for (let i = 0; i < rawPacked.length; i++) {
+    if (!keepIndices.has(i)) continue;
+    const newId = packed.length;
+    packed.push(rawPacked[i]);
+    meta.push({ ...rawMeta[i], id: newId });
+  }
+
+  return { packed, meta, dropped: rawPacked.length - packed.length };
+}
+
 async function main() {
   const ways = await fetchWays();
-  console.log(`Ditemukan ${ways.length} way jalan raya di dalam bounding box ITS.`);
+  console.log(`Ditemukan ${ways.length} way jalan & jembatan di area ITS.`);
+
+  const arhLatAt = buildArhSouthBoundary(ways);
+  const northLatAt = buildRayaItsNorthBoundary(ways);
+
+  const nodeUseCount = new Map();
+  for (const way of ways) {
+    const seenInWay = new Set();
+    for (const pt of way.geometry) {
+      if (seenInWay.has(pt.id)) continue;
+      seenInWay.add(pt.id);
+      nodeUseCount.set(pt.id, (nodeUseCount.get(pt.id) || 0) + 1);
+    }
+  }
 
   const hwList = [];
   const hwMap = new Map();
   const getHwIdx = hw => {
-    const norm = hw === 'service' ? 'unclassified' : hw;
+    const norm = (hw === 'service' || hw === 'road' || hw === 'pedestrian') ? 'unclassified' : hw;
     if (!hwMap.has(norm)) {
       hwMap.set(norm, hwList.length);
       hwList.push(norm);
@@ -202,71 +624,121 @@ async function main() {
   };
 
   const nodeIdMap = new Map();
+  const nodeCoords = new Map();
   let nextNodeId = 1;
   const getNodeId = (lon, lat) => {
     const key = `${Math.round(lon * 1e5)}_${Math.round(lat * 1e5)}`;
-    if (!nodeIdMap.has(key)) nodeIdMap.set(key, nextNodeId++);
+    if (!nodeIdMap.has(key)) {
+      const nid = nextNodeId++;
+      nodeIdMap.set(key, nid);
+      nodeCoords.set(nid, { lon, lat });
+    }
     return nodeIdMap.get(key);
   };
 
-  const packedSegments = [];
-  const metaSegments = [];
+  const rawPacked = [];
+  const rawMeta = [];
 
   for (const way of ways) {
     const hw = way.tags?.highway || 'unclassified';
-    const name = way.tags?.name || `Jalan ITS (${hw})`;
+    const isBridge = Boolean(way.tags?.bridge && way.tags.bridge !== 'no');
+    const isArhWay = Boolean(way.tags?.name && ARH_NAME_RE.test(way.tags.name));
+    const isRayaItsWay = Boolean(way.tags?.name && RAYA_ITS_RE.test(way.tags.name));
+    const isRoundabout = way.tags?.junction === 'roundabout';
+    const baseName = way.tags?.name || (isBridge ? 'Jembatan ITS' : `Jalan ITS (${hw})`);
+    const name = isBridge && !/jembatan|bridge/i.test(baseName) ? `${baseName} (Bridge)` : baseName;
     const lanes = Math.max(1, parseInt(way.tags?.lanes || (hw === 'service' ? '1' : '2'), 10) || 2);
     const ow = way.tags?.oneway === 'yes' ? 1 : 0;
 
-    const pts = way.geometry
-      .filter(p => isInsideITS(p.lat, p.lon))
-      .map(p => [Number(p.lon.toFixed(6)), Number(p.lat.toFixed(6))]);
-
-    if (pts.length < 2) continue;
-
-    let lengthM = 0;
-    for (let i = 1; i < pts.length; i++) {
-      lengthM += haversineM(pts[i - 1][1], pts[i - 1][0], pts[i][1], pts[i][0]);
+    const chunks = [];
+    let current = [];
+    for (let i = 0; i < way.geometry.length; i++) {
+      const pt = way.geometry[i];
+      if (!isInsideITS(pt.lat, pt.lon, way.tags, arhLatAt, northLatAt)) {
+        if (current.length >= 2) chunks.push(current);
+        current = [];
+        continue;
+      }
+      current.push(pt);
+      const isJunction = i > 0 && i < way.geometry.length - 1 && (nodeUseCount.get(pt.id) || 0) > 1;
+      if (isJunction && current.length >= 2) {
+        chunks.push(current);
+        current = [pt];
+      }
     }
-    if (lengthM < 25) continue;
+    if (current.length >= 2) chunks.push(current);
 
-    const hi = getHwIdx(hw);
-    const ni = getNmIdx(name);
-    const len10 = Math.round(lengthM * 10);
-    const from = getNodeId(pts[0][0], pts[0][1]);
-    const to = getNodeId(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-    const iri10 = Math.round((1.1 + (packedSegments.length % 7) * 0.18) * 10);
+    for (const chunk of chunks) {
+      const pts = chunk.map(p => [Number(p.lon.toFixed(6)), Number(p.lat.toFixed(6))]);
+      if (pts.length < 2) continue;
 
-    const xy = [];
-    let prevX = 0;
-    let prevY = 0;
-    for (const [lon, lat] of pts) {
-      const qx = Math.round(lon * Q);
-      const qy = Math.round(lat * Q);
-      xy.push(qx - prevX, qy - prevY);
-      prevX = qx;
-      prevY = qy;
+      const midPt = pts[Math.floor(pts.length / 2)];
+
+      // Pastikan tidak ada jembatan/cabang non-ARH yang menjorok ke selatan dari garis Jl. Arief Rahman Hakim
+      if (!isArhWay) {
+        const arhLatMid = arhLatAt(midPt[0]);
+        if (midPt[1] < arhLatMid - 0.000015) continue;
+        const minLatChunk = Math.min(...pts.map(p => p[1]));
+        if (minLatChunk < arhLatMid - 0.000045) continue;
+      }
+
+      // Pastikan tidak ada cabang non-Jl. Raya ITS yang menjorok ke utara dari tepi utara Jl. Raya ITS
+      if (!isRayaItsWay && !isRoundabout && midPt[0] >= 112.7902) {
+        const northLatMid = northLatAt(midPt[0]);
+        const maxLatChunk = Math.max(...pts.map(p => p[1]));
+        if (midPt[1] > northLatMid + 0.00003 || maxLatChunk > northLatMid + 0.00008) continue;
+      }
+
+      let lengthM = 0;
+      for (let i = 1; i < pts.length; i++) {
+        lengthM += haversineM(pts[i - 1][1], pts[i - 1][0], pts[i][1], pts[i][0]);
+      }
+
+      if (lengthM < 0.5) continue;
+
+      const hi = getHwIdx(hw);
+      const ni = getNmIdx(name);
+      const len10 = Math.max(5, Math.round(lengthM * 10));
+      const from = getNodeId(pts[0][0], pts[0][1]);
+      const to = getNodeId(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+      const iri10 = Math.round((1.1 + (rawPacked.length % 7) * 0.18) * 10);
+
+      const xy = [];
+      let prevX = 0;
+      let prevY = 0;
+      for (const [lon, lat] of pts) {
+        const qx = Math.round(lon * Q);
+        const qy = Math.round(lat * Q);
+        xy.push(qx - prevX, qy - prevY);
+        prevX = qx;
+        prevY = qy;
+      }
+
+      const midIdx = Math.floor(pts.length / 2);
+      const prevIdx = Math.max(0, midIdx - 1);
+      const nextIdx = Math.min(pts.length - 1, midIdx + 1);
+      const [lon, lat] = pts[midIdx];
+      const heading = Number(bearingDeg(pts[prevIdx][0], pts[prevIdx][1], pts[nextIdx][0], pts[nextIdx][1]).toFixed(1));
+
+      rawPacked.push([hi, ni, len10, lanes, ow, from, to, iri10, ...xy]);
+      rawMeta.push({
+        id: rawMeta.length,
+        name,
+        hw,
+        isBridge,
+        length: lengthM,
+        lon,
+        lat,
+        heading,
+        pts
+      });
     }
-
-    const midIdx = Math.floor(pts.length / 2);
-    const prevIdx = Math.max(0, midIdx - 1);
-    const nextIdx = Math.min(pts.length - 1, midIdx + 1);
-    const [lon, lat] = pts[midIdx];
-    const heading = Number(bearingDeg(pts[prevIdx][0], pts[prevIdx][1], pts[nextIdx][0], pts[nextIdx][1]).toFixed(1));
-
-    const segIdx = packedSegments.length;
-    packedSegments.push([hi, ni, len10, lanes, ow, from, to, iri10, ...xy]);
-    metaSegments.push({
-      id: segIdx,
-      name,
-      hw,
-      length: lengthM,
-      lon,
-      lat,
-      heading,
-      pts
-    });
   }
+
+  const stitchedCount = stitchNearbyDeadEnds(rawPacked, rawMeta, nodeCoords, getHwIdx, getNmIdx, arhLatAt, northLatAt);
+  const { packed: prunedPacked, meta: prunedMeta, pruned } = pruneNorthernBoundaryStubs(rawPacked, rawMeta, northLatAt);
+  const { packed: packedSegments, meta: metaSegments, dropped } = filterConnectedMainNetwork(prunedPacked, prunedMeta);
+  const bridgeCount = metaSegments.filter(m => m.isBridge).length;
 
   const prioritized = [...metaSegments].sort((a, b) => b.length - a.length);
 
@@ -290,7 +762,7 @@ async function main() {
 
   // 2. 12 Billboard dengan status sewa, harga, revenue, dan kesiapan pembayaran Crypto
   const sensorSegIds = new Set(chosenSensorSegs.map(s => s.id));
-  const billboardCandidates = prioritized.filter(s => s.length >= 60 && !sensorSegIds.has(s.id));
+  const billboardCandidates = prioritized.filter(s => s.length >= 45 && !s.isBridge && !sensorSegIds.has(s.id));
   const chosenBillboards = selectEvenlySpaced(
     billboardCandidates.length >= 12 ? billboardCandidates : prioritized,
     12,
@@ -309,7 +781,6 @@ async function main() {
     const side = i % 2 === 0 ? 6.5 : -6.5;
     const [bLon, bLat] = offsetPoint(seg.lon, seg.lat, seg.heading, side);
 
-    // Hanya sekitar 50% (indeks genap) yang sudah disewa, sisanya AVAILABLE untuk disewa via Crypto
     const isRented = i % 2 === 0;
     const monthlyPriceIdr = 2500000 + (i % 4) * 750000;
     const monthlyPriceUsdc = Number((monthlyPriceIdr / 16000).toFixed(2));
@@ -333,13 +804,13 @@ async function main() {
         months_active: monthsActive,
         total_revenue_idr: isRented ? monthlyPriceIdr * monthsActive : 0,
         total_revenue_usdc: isRented ? Number((monthlyPriceUsdc * monthsActive).toFixed(2)) : 0,
-        wallet_receiver: null // Diisi alamat wallet / smart contract teman Anda
+        wallet_receiver: null
       }
     };
   });
 
   // 3. 5 Zona Roadwork
-  const roadworkCandidates = chosenSensorSegs.filter(s => s.length >= 50);
+  const roadworkCandidates = chosenSensorSegs.filter(s => s.length >= 40 && !s.isBridge);
   const chosenRoadworks = selectEvenlySpaced(roadworkCandidates, 5, 160, chosenBillboards);
   const roadworkTypes = [
     'Patching Aspal',
@@ -371,9 +842,9 @@ async function main() {
   fs.writeFileSync(path.join(DATA_DIR, 'roadworks.json'), JSON.stringify(roadworks, null, 2), 'utf8');
 
   console.log('Berhasil memperbarui data Digital Twin ITS:');
-  console.log(`- ${packedSegments.length} segmen jalan -> data/segments.min.json`);
+  console.log(`- ${packedSegments.length} segmen jalan terhubung (${bridgeCount} jembatan, ${stitchedCount} celah disambung, ${pruned} stub utara dipangkas, ${dropped} fragmen terputus dibuang) -> data/segments.min.json`);
   console.log(`- ${sensors.length} sensor LTPP -> data/sensors.json`);
-  console.log(`- ${billboards.length} billboard (sebagian AVAILABLE untuk sewa crypto) -> data/billboards.json`);
+  console.log(`- ${billboards.length} billboard -> data/billboards.json`);
   console.log(`- ${roadworks.length} zona roadwork -> data/roadworks.json`);
 }
 

@@ -1,10 +1,9 @@
 /**
  * shared/attack_orchestrator.js
- * Seeded Stochastic Random Event Generator (P1 - P6) & Serious Game State Tracker
- * Perbaikan:
+ * Stochastic Random Event Generator (P1 - P6) & Serious Game State Tracker
  * - Default random attack OFF saat aplikasi desktop baru dibuka (enabled = false)
+ * - Seed skenario otomatis diacak saat inisialisasi & reset (tanpa input manual)
  * - Sinkronisasi penuh property event (sensorIdx/sensor_idx, code/type, name/label)
- * - Aman saat recordBatch / recordRow dipanggil dengan indeks tidak valid
  */
 
 export const ATTACK_DEFS = {
@@ -16,7 +15,11 @@ export const ATTACK_DEFS = {
   P6: { code: 'P6', name: 'Stolen key (known limit)', expectedStatus: 0, weight: 0.12 },
 };
 
-function createSeededRNG(seed = 42) {
+function generateRandomSeed() {
+  return (Math.floor(Math.random() * 900000) + 100000) >>> 0;
+}
+
+function createSeededRNG(seed = generateRandomSeed()) {
   let state = seed >>> 0;
   return {
     next() {
@@ -37,11 +40,11 @@ export class RandomAttackOrchestrator {
     this.reg = isRegArray ? regOrOpts : null;
     const opts = isRegArray ? (maybeOpts || {}) : (regOrOpts || {});
 
-    const { seed = 42, lambda = 0.22, targetSamples = 2000, enabled = false } = opts;
+    const { seed = generateRandomSeed(), lambda = 0.22, targetSamples = 2000, enabled = false } = opts;
 
-    this.seed = seed;
+    this.seed = seed ?? generateRandomSeed();
     this.lambda = lambda;
-    this.rng = createSeededRNG(seed);
+    this.rng = createSeededRNG(this.seed);
     this.enabled = !!enabled; // DEFAULT OFF saat desktop baru nyala
 
     this.simTime = 0;
@@ -71,9 +74,9 @@ export class RandomAttackOrchestrator {
     return this.validSamplesCollected;
   }
 
-  reset(seed = this.seed) {
-    this.seed = seed;
-    this.rng = createSeededRNG(seed);
+  reset(seed = generateRandomSeed()) {
+    this.seed = seed ?? generateRandomSeed();
+    this.rng = createSeededRNG(this.seed);
     this.simTime = 0;
     this.nextTriggerTime = this._sampleNext(1.5);
     this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0, P6: 0 };
