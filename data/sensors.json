@@ -8,10 +8,17 @@
     "lon": 112.801149,
     "lat": -7.280732,
     "heading": 313,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 92,
-      "rutting_mm": 2.1
+      "iri": 1.52,
+      "pci": 80,
+      "rutting_mm": 5.5,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.319,
+      "peringkat": 29,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -23,10 +30,17 @@
     "lon": 112.790812,
     "lat": -7.290558,
     "heading": 95.2,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 87,
-      "rutting_mm": 2.8
+      "iri": 2.4,
+      "pci": 58,
+      "rutting_mm": 8.6,
+      "nhpci": 6,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.586,
+      "peringkat": 17,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 40
     }
   },
   {
@@ -38,10 +52,17 @@
     "lon": 112.790175,
     "lat": -7.276481,
     "heading": 39.5,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 82,
-      "rutting_mm": 3.5
+      "iri": 3.24,
+      "pci": 41,
+      "rutting_mm": 12.5,
+      "nhpci": 4,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.84,
+      "peringkat": 5,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 50
     }
   },
   {
@@ -53,10 +74,17 @@
     "lon": 112.793194,
     "lat": -7.283358,
     "heading": 234.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 77,
-      "rutting_mm": 4.2
+      "iri": 1.3,
+      "pci": 87,
+      "rutting_mm": 5.3,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.252,
+      "peringkat": 33,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -68,10 +96,17 @@
     "lon": 112.797715,
     "lat": -7.27445,
     "heading": 47.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 72,
-      "rutting_mm": 4.9
+      "iri": 3.37,
+      "pci": 35,
+      "rutting_mm": 12.3,
+      "nhpci": 3,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.888,
+      "peringkat": 2,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 50
     }
   },
   {
@@ -83,10 +118,17 @@
     "lon": 112.797317,
     "lat": -7.288579,
     "heading": 81.5,
+    "r": 35,
     "ltpp": {
-      "iri": 2,
-      "pci": 67,
-      "rutting_mm": 2.1
+      "iri": 2.23,
+      "pci": 60,
+      "rutting_mm": 7.6,
+      "nhpci": 6,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.515,
+      "peringkat": 18,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -98,10 +140,17 @@
     "lon": 112.795536,
     "lat": -7.278861,
     "heading": 179.8,
+    "r": 35,
     "ltpp": {
-      "iri": 2.18,
-      "pci": 92,
-      "rutting_mm": 2.8
+      "iri": 1.06,
+      "pci": 89,
+      "rutting_mm": 3.5,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.195,
+      "peringkat": 35,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -113,10 +162,17 @@
     "lon": 112.797685,
     "lat": -7.284029,
     "heading": 89.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 87,
-      "rutting_mm": 3.5
+      "iri": 1.74,
+      "pci": 77,
+      "rutting_mm": 7,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.371,
+      "peringkat": 25,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -128,10 +184,17 @@
     "lon": 112.793226,
     "lat": -7.287607,
     "heading": 200.2,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 82,
-      "rutting_mm": 4.2
+      "iri": 2.06,
+      "pci": 70,
+      "rutting_mm": 8.3,
+      "nhpci": 7,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.466,
+      "peringkat": 21,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -143,10 +206,17 @@
     "lon": 112.79383,
     "lat": -7.275498,
     "heading": 346.9,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 77,
-      "rutting_mm": 4.9
+      "iri": 0.98,
+      "pci": 92,
+      "rutting_mm": 3.6,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.183,
+      "peringkat": 36,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 50
     }
   },
   {
@@ -158,10 +228,17 @@
     "lon": 112.791154,
     "lat": -7.280063,
     "heading": 316.9,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 72,
-      "rutting_mm": 2.1
+      "iri": 2.01,
+      "pci": 67,
+      "rutting_mm": 7.2,
+      "nhpci": 7,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.446,
+      "peringkat": 22,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -173,10 +250,17 @@
     "lon": 112.799393,
     "lat": -7.277853,
     "heading": 346,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 67,
-      "rutting_mm": 2.8
+      "iri": 3.39,
+      "pci": 35,
+      "rutting_mm": 12.3,
+      "nhpci": 3,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.841,
+      "peringkat": 4,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -188,10 +272,17 @@
     "lon": 112.797747,
     "lat": -7.281046,
     "heading": 4.4,
+    "r": 35,
     "ltpp": {
-      "iri": 2,
-      "pci": 92,
-      "rutting_mm": 3.5
+      "iri": 1.52,
+      "pci": 77,
+      "rutting_mm": 4.9,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.313,
+      "peringkat": 30,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -203,10 +294,17 @@
     "lon": 112.793794,
     "lat": -7.290554,
     "heading": 171.7,
+    "r": 35,
     "ltpp": {
-      "iri": 2.18,
-      "pci": 87,
-      "rutting_mm": 4.2
+      "iri": 2.1,
+      "pci": 67,
+      "rutting_mm": 8,
+      "nhpci": 7,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.469,
+      "peringkat": 20,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -218,10 +316,17 @@
     "lon": 112.800581,
     "lat": -7.283575,
     "heading": 91,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 82,
-      "rutting_mm": 4.9
+      "iri": 2.57,
+      "pci": 55,
+      "rutting_mm": 9.4,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.612,
+      "peringkat": 15,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -233,10 +338,17 @@
     "lon": 112.795513,
     "lat": -7.285931,
     "heading": 170.8,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 77,
-      "rutting_mm": 2.1
+      "iri": 2.88,
+      "pci": 47,
+      "rutting_mm": 10.4,
+      "nhpci": 4,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.709,
+      "peringkat": 9,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -248,10 +360,17 @@
     "lon": 112.79917,
     "lat": -7.286635,
     "heading": 78.8,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 72,
-      "rutting_mm": 2.8
+      "iri": 1,
+      "pci": 94,
+      "rutting_mm": 4,
+      "nhpci": 10,
+      "kondisi_01": "Baik",
+      "skor_R": 0.16,
+      "peringkat": 39,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -263,10 +382,17 @@
     "lon": 112.790569,
     "lat": -7.288004,
     "heading": 268.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 67,
-      "rutting_mm": 3.5
+      "iri": 2.54,
+      "pci": 56,
+      "rutting_mm": 9.6,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.616,
+      "peringkat": 14,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -278,10 +404,17 @@
     "lon": 112.794376,
     "lat": -7.281174,
     "heading": 226.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 92,
-      "rutting_mm": 4.2
+      "iri": 3.58,
+      "pci": 32,
+      "rutting_mm": 13.4,
+      "nhpci": 3,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.883,
+      "peringkat": 3,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -293,10 +426,17 @@
     "lon": 112.796238,
     "lat": -7.276432,
     "heading": 348.8,
+    "r": 35,
     "ltpp": {
-      "iri": 2,
-      "pci": 87,
-      "rutting_mm": 4.9
+      "iri": 1.67,
+      "pci": 77,
+      "rutting_mm": 6.4,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.353,
+      "peringkat": 27,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -308,10 +448,17 @@
     "lon": 112.79171,
     "lat": -7.285333,
     "heading": 183.8,
+    "r": 35,
     "ltpp": {
-      "iri": 2.18,
+      "iri": 1.54,
       "pci": 82,
-      "rutting_mm": 2.1
+      "rutting_mm": 6.3,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.331,
+      "peringkat": 28,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -323,10 +470,17 @@
     "lon": 112.792793,
     "lat": -7.277676,
     "heading": 53.9,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 77,
-      "rutting_mm": 2.8
+      "iri": 2.91,
+      "pci": 49,
+      "rutting_mm": 11.2,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.693,
+      "peringkat": 10,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -338,10 +492,17 @@
     "lon": 112.796144,
     "lat": -7.290284,
     "heading": 83.2,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 72,
-      "rutting_mm": 3.5
+      "iri": 2.64,
+      "pci": 54,
+      "rutting_mm": 10,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.669,
+      "peringkat": 12,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 40
     }
   },
   {
@@ -353,10 +514,17 @@
     "lon": 112.797513,
     "lat": -7.278769,
     "heading": 264.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 67,
-      "rutting_mm": 4.2
+      "iri": 1.41,
+      "pci": 80,
+      "rutting_mm": 4.6,
+      "nhpci": 8,
+      "kondisi_01": "Baik",
+      "skor_R": 0.292,
+      "peringkat": 32,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -368,10 +536,17 @@
     "lon": 112.799536,
     "lat": -7.281936,
     "heading": 91.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 92,
-      "rutting_mm": 4.9
+      "iri": 2.92,
+      "pci": 51,
+      "rutting_mm": 11.7,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.692,
+      "peringkat": 11,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -383,10 +558,17 @@
     "lon": 112.794806,
     "lat": -7.288889,
     "heading": 262.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 87,
-      "rutting_mm": 2.1
+      "iri": 3.62,
+      "pci": 32,
+      "rutting_mm": 13.8,
+      "nhpci": 3,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.894,
+      "peringkat": 1,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -398,10 +580,17 @@
     "lon": 112.799458,
     "lat": -7.279826,
     "heading": 316.4,
+    "r": 35,
     "ltpp": {
-      "iri": 2,
-      "pci": 82,
-      "rutting_mm": 2.8
+      "iri": 0.93,
+      "pci": 93,
+      "rutting_mm": 3.2,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.171,
+      "peringkat": 38,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -413,10 +602,17 @@
     "lon": 112.792516,
     "lat": -7.281555,
     "heading": 25.6,
+    "r": 35,
     "ltpp": {
-      "iri": 2.18,
-      "pci": 77,
-      "rutting_mm": 3.5
+      "iri": 1.82,
+      "pci": 73,
+      "rutting_mm": 6.9,
+      "nhpci": 7,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.412,
+      "peringkat": 23,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -428,10 +624,17 @@
     "lon": 112.790978,
     "lat": -7.278163,
     "heading": 180.1,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 72,
-      "rutting_mm": 4.2
+      "iri": 1.67,
+      "pci": 78,
+      "rutting_mm": 6.6,
+      "nhpci": 8,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.355,
+      "peringkat": 26,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -443,10 +646,17 @@
     "lon": 112.791978,
     "lat": -7.276023,
     "heading": 165.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 67,
-      "rutting_mm": 4.9
+      "iri": 0.88,
+      "pci": 94,
+      "rutting_mm": 3,
+      "nhpci": 10,
+      "kondisi_01": "Baik",
+      "skor_R": 0.13,
+      "peringkat": 40,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 50
     }
   },
   {
@@ -458,10 +668,17 @@
     "lon": 112.794571,
     "lat": -7.277272,
     "heading": 92.7,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 92,
-      "rutting_mm": 2.1
+      "iri": 3.1,
+      "pci": 45,
+      "rutting_mm": 12.1,
+      "nhpci": 4,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.763,
+      "peringkat": 8,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -473,10 +690,17 @@
     "lon": 112.793539,
     "lat": -7.285115,
     "heading": 54.5,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 87,
-      "rutting_mm": 2.8
+      "iri": 2.64,
+      "pci": 52,
+      "rutting_mm": 9.5,
+      "nhpci": 5,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.631,
+      "peringkat": 13,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -488,10 +712,17 @@
     "lon": 112.797129,
     "lat": -7.286601,
     "heading": 80.8,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 82,
-      "rutting_mm": 3.5
+      "iri": 1.41,
+      "pci": 83,
+      "rutting_mm": 5.3,
+      "nhpci": 8,
+      "kondisi_01": "Baik",
+      "skor_R": 0.3,
+      "peringkat": 31,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -503,10 +734,17 @@
     "lon": 112.792308,
     "lat": -7.289638,
     "heading": 21.8,
+    "r": 35,
     "ltpp": {
-      "iri": 2,
-      "pci": 77,
-      "rutting_mm": 4.2
+      "iri": 3.37,
+      "pci": 35,
+      "rutting_mm": 12.2,
+      "nhpci": 3,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.837,
+      "peringkat": 6,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -518,10 +756,17 @@
     "lon": 112.796006,
     "lat": -7.281651,
     "heading": 46.6,
+    "r": 35,
     "ltpp": {
-      "iri": 2.18,
-      "pci": 72,
-      "rutting_mm": 4.9
+      "iri": 0.98,
+      "pci": 89,
+      "rutting_mm": 2.8,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.174,
+      "peringkat": 37,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -533,10 +778,17 @@
     "lon": 112.796041,
     "lat": -7.28366,
     "heading": 270.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.1,
-      "pci": 67,
-      "rutting_mm": 2.1
+      "iri": 1.7,
+      "pci": 73,
+      "rutting_mm": 5.6,
+      "nhpci": 7,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.379,
+      "peringkat": 24,
+      "tata_guna_lahan": "pertanian",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -548,10 +800,17 @@
     "lon": 112.795754,
     "lat": -7.287659,
     "heading": 172.6,
+    "r": 35,
     "ltpp": {
-      "iri": 1.28,
-      "pci": 92,
-      "rutting_mm": 2.8
+      "iri": 2.06,
+      "pci": 66,
+      "rutting_mm": 7.3,
+      "nhpci": 6,
+      "kondisi_01": "Sedang",
+      "skor_R": 0.485,
+      "peringkat": 19,
+      "tata_guna_lahan": "permukiman",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -563,10 +822,17 @@
     "lon": 112.789754,
     "lat": -7.279395,
     "heading": 354.2,
+    "r": 35,
     "ltpp": {
-      "iri": 1.46,
-      "pci": 87,
-      "rutting_mm": 3.5
+      "iri": 2.6,
+      "pci": 58,
+      "rutting_mm": 10.4,
+      "nhpci": 6,
+      "kondisi_01": "Rusak Ringan",
+      "skor_R": 0.605,
+      "peringkat": 16,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 50
     }
   },
   {
@@ -578,10 +844,17 @@
     "lon": 112.797383,
     "lat": -7.282524,
     "heading": 90.4,
+    "r": 35,
     "ltpp": {
-      "iri": 1.64,
-      "pci": 82,
-      "rutting_mm": 4.2
+      "iri": 1.26,
+      "pci": 86,
+      "rutting_mm": 4.6,
+      "nhpci": 9,
+      "kondisi_01": "Baik",
+      "skor_R": 0.238,
+      "peringkat": 34,
+      "tata_guna_lahan": "rekreasi",
+      "batas_kecepatan_kmh": 25
     }
   },
   {
@@ -593,10 +866,17 @@
     "lon": 112.798175,
     "lat": -7.285498,
     "heading": 351.8,
+    "r": 35,
     "ltpp": {
-      "iri": 1.82,
-      "pci": 77,
-      "rutting_mm": 4.9
+      "iri": 3.2,
+      "pci": 44,
+      "rutting_mm": 12.7,
+      "nhpci": 4,
+      "kondisi_01": "Rusak Berat",
+      "skor_R": 0.785,
+      "peringkat": 7,
+      "tata_guna_lahan": "industri",
+      "batas_kecepatan_kmh": 25
     }
   }
 ]

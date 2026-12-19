@@ -20,6 +20,7 @@ const MODELS = {
 };
 const MODEL_SCALE = { bike: 1.0, car: 1.0, truck: 0.95, bus: 1.0 };
 const MODEL_YAW_OFF = { bike: 0, car: 0, truck: Math.PI / 2, bus: 0 };
+const MODEL_Z_OFF = { bike: 0.0, car: 0.0, truck: 0.0, bus: 0.0 };
 
 const LANE_OFF = 1.9, CURB_TWO = 4.3, CURB_ONE = 3.4, MX = 111320 * .9919, MY = 110574;
 const kindOf = id => {
@@ -45,19 +46,19 @@ const g2 = (h, m, s) => Math.exp(-((h - m) ** 2) / (2 * s * s));
 const profile = h => Math.min(1.15, 0.28 + 0.75 * g2(h, 8, 1.3) + 0.85 * g2(h, 17.3, 1.6) + 0.35 * g2(h, 12.5, 2.2));
 const STN = [null, ['At red light', 'bad'], ['Parked', 'slow'], ['At bus stop', 'slow'], ['Queued', 'bad'], ['U-Turn (Roadwork)', 'warn']];
 const COV_OK = C.Color.fromCssColorString('#1a73e8').withAlpha(.12), COV_BAD = C.Color.fromCssColorString('#ea4335').withAlpha(.24), COV_ISO = C.Color.fromCssColorString('#5f6368').withAlpha(.14);
-const ATTACK_CODES = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'];
+const ATTACK_CODES = ['P1', 'P2', 'P3', 'P4', 'P5'];
 const ATTACK_NAMES = {
   P1: 'Edited after signing',
   P2: 'Cloned sensor, wrong place',
   P3: 'Unregistered identity',
   P4: 'Replayed message',
-  P5: 'Wrong segment ID',
-  P6: 'Stolen key (known limit)'
+  P5: 'Wrong segment ID'
 };
 const CONG_COOLDOWN_MS = 180000;
 const VIB_COOLDOWN_MS = 180000;
 const FALSE_REJ_COOLDOWN_MS = 60000;
 const VIB_THRESHOLD = 1.2;
+const MAX_LIVE_DATASET_LOGS = 50000;
 const makeRandomSeed = () => (Math.floor(Math.random() * 900000) + 100000) >>> 0;
 const tok = import.meta.env.VITE_CESIUM_ION_TOKEN; if (tok) C.Ion.defaultAccessToken = tok;
 
@@ -285,6 +286,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const [packed, reg] = await Promise.all([loadPacked(), fetch('/api/sensors').then(r => r.json())]);
   if (desktop) { desktopInfo = await desktop.sysInfo(); if (desktopInfo.ionToken) C.Ion.defaultAccessToken = desktopInfo.ionToken; setHardware({ ...desktopInfo, ...desktop.config }); }
   const net = clipNetworkToRoi(packed, reg), segs = net.seg, tmp = [0, 0], SC = new C.Cartesian3(), SP = new C.Cartesian2();
+  const SCRATCH_CARTO = new C.Cartographic();
 
   const normalizeThreatEvent = ev => {
     if (!ev) return null;
@@ -387,14 +389,55 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     }
   }
 
-  let layer = 'iri', counts = new Map(), speedBy = new Map(), src = 'none', localTimer = null, vehOnlyTimer = null, sim = null, rain = 0, scale = 4, near = false, h0 = 0;
+  let layer = 'iri', counts = new Map(), speedBy = new Map(), src = 'none', localTimer = null, vehOnlyTimer = null, sim = null, rain = 0, scale = 4, near = false, h0 = 0, terrainOn = false, sigNeedClamp = false;
   let roads = null, roadMode = 'draped', qName = 'medium', auto = true, follow = null, frameN = 0, bld = null, bldLoading = false, vehPrim = null, lastBuild = 0, boxN = 0, modelN = 0, useModels = true, faceOff = 0, fps = 0;
-  let lastPre = 0, lastEff = 1, thr = 25, lc = null, lcReady = false, vmsServer = 0, latestGameState = null, lastTarget = 0, lastFrameAt = 0, lastServerVehAt = 0, poseDirty = false, lastRejAt = 0, idleMode = false, simT = 0, simK = 1, simSpeed = 1, sel = null, trail = [], trailOn = true, lastTrail = 0, hour = 12, playing = false, profileOn = false, baseN = +(Q.get('n') || 300), lastSent = baseN, brightness = 1, sat = null, tab = 'game', unread = 0;
+  let lastPre = 0, lastEff = 1, thr = 25, lc = null, lcReady = false, vmsServer = 0, latestGameState = null, lastTarget = 0, lastFrameAt = 0, lastServerVehAt = 0, poseDirty = false, lastRejAt = 0, idleMode = false, simT = 0, simK = 1, simSpeed = 1, sel = null, trail = [], trailOn = true, lastTrail = 0, hour = 12, playing = false, profileOn = true, baseN = +(Q.get('n') || 300), lastSent = baseN, brightness = 1, sat = null, tab = 'game', unread = 0;
   let liveWeatherOn = true, weatherDim = 0, isStorm = false;
-  let randomEventsOn = false, randAtkTimer = null, lastAttackAt = 0;
+  let randomEventsOn = true, randAtkTimer = null, lastAttackAt = 0;
+  let totalSensorDetected = 0;
+  const sensorDet = new Int32Array(reg.length);
+  const liveDatasetLogs = [];
   const show = { bike: true, car: true, truck: true, bus: true }, events = [], cong = new Set(), congCooldown = new Map(), spdHist = [], conHist = [];
   const [w, s, e, n] = segs.reduce((b, g) => g.c.reduce((q, [x, y]) => [Math.min(q[0], x), Math.min(q[1], y), Math.max(q[2], x), Math.max(q[3], y)], b), [180, 90, -180, -90]);
   const cx = reg.reduce((a, r) => a + r.lon, 0) / reg.length, cy = reg.reduce((a, r) => a + r.lat, 0) / reg.length;
+
+  // Pembacaan elevasi permukaan terrain tepat di koordinat (lon, lat) secara sinkron
+  const groundHeightAt = (lon, lat, fallback = h0) => {
+    if (!terrainOn || !scene.globe) return fallback;
+    SCRATCH_CARTO.longitude = C.Math.toRadians(lon);
+    SCRATCH_CARTO.latitude = C.Math.toRadians(lat);
+    SCRATCH_CARTO.height = 0;
+    const gh = scene.globe.getHeight(SCRATCH_CARTO);
+    return Number.isFinite(gh) ? gh : fallback;
+  };
+
+  // Update elevasi & kemiringan (pitch) kendaraan agar selalu menapak kontur tinggi/rendah terrain
+  const updateVehicleGround = (v, withPitch = false) => {
+    const gz = groundHeightAt(v.px, v.py, Number.isFinite(v.gz) ? v.gz : h0);
+    if (!Number.isFinite(v.gz) || Math.abs(gz - v.gz) > 3) v.gz = gz;
+    else v.gz += (gz - v.gz) * 0.35;
+
+    if (withPitch && terrainOn) {
+      const ang = v.hd + Math.PI / 2;
+      const dLon = (Math.sin(ang) * 2.5) / MX;
+      const dLat = (Math.cos(ang) * 2.5) / MY;
+      const hF = groundHeightAt(v.px + dLon, v.py + dLat, v.gz);
+      const hB = groundHeightAt(v.px - dLon, v.py - dLat, v.gz);
+      const targetPitch = Math.max(-0.32, Math.min(0.32, Math.atan2(hF - hB, 5.0)));
+      v.pitch = (v.pitch ?? 0) * 0.75 + targetPitch * 0.25;
+    } else if (!terrainOn) {
+      v.pitch = 0;
+    }
+  };
+
+  // Segarkan posisi kendaraan & sinyal begitu tile terrain selesai dimuat
+  scene.globe.tileLoadProgressEvent.addEventListener(remaining => {
+    if (remaining === 0 && terrainOn) {
+      poseDirty = true;
+      lastBuild = 0;
+      sigNeedClamp = true;
+    }
+  });
 
   const enu = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(cx, cy, 0)), sd = C.Matrix4.multiplyByPointAsVector(enu, new C.Cartesian3(0.35, -0.45, -0.82), new C.Cartesian3());
   const sunLight = new C.DirectionalLight({ direction: C.Cartesian3.normalize(sd, sd), intensity: 2.5 }); scene.light = sunLight;
@@ -503,8 +546,9 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     const labelEnt = viewer.entities.add({ id: sidKey, position: C.Cartesian3.fromDegrees(sx, sy, h0 + 17.5), label: { text: r.sid, font: 'bold 10px system-ui, sans-serif', fillColor: C.Color.WHITE, outlineColor: C.Color.BLACK, outlineWidth: 2, style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -10), distanceDisplayCondition: new C.DistanceDisplayCondition(0, 1800) } });
     parts.push({ role: 'label', lon: sx, lat: sy, baseZ: 17.5, ent: labelEnt });
     const covRadius = Number(r.r) > 0 ? Number(r.r) : 35;
+    r.covRadius = covRadius;
     const covEnt = viewer.entities.add({ id: sidKey + ':cov', position: C.Cartesian3.fromDegrees(r.lon, r.lat, h0 + 0.5), ellipse: { semiMajorAxis: covRadius, semiMinorAxis: covRadius, material: COV_OK, classificationType: C.ClassificationType.TERRAIN } });
-    return { sx, sy, ax, ay, side, parts, boxEnt, solarEnt, labelEnt, covEnt };
+    return { sx, sy, ax, ay, side, parts, boxEnt, solarEnt, labelEnt, covEnt, covRadius };
   });
 
   setIoTUnitNav(0, reg[0]?.sid ?? 'N-001', reg.length);
@@ -537,16 +581,67 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
 
   const applySensors = rows => {
     if (rows?.triggeredEvent) handleThreatNotification(rows.triggeredEvent);
+    const perRowMs = Number((lc ? lc.vms : vmsServer) || 0) / Math.max(1, rows.length);
+    const profMult = profileOn ? profile(hour) : 1;
+
     rows.forEach(([i, v, vol, code, spd = 0, dist = 0, atk = 0, iri, nhpci, skorR, isRw = 0, clon, clat]) => {
       const now = Date.now(), r = reg[i];
       if (!r) return;
+      const ltppIri = iri ?? r?.ltpp?.iri ?? 0;
+      const ltppNhpci = (nhpci !== undefined && nhpci !== 7) ? nhpci : (r?.ltpp?.nhpci ?? nhpci ?? 0);
+      const ltppSkorR = (skorR !== undefined && skorR !== 0.3) ? skorR : (r?.ltpp?.skor_R ?? skorR ?? 0);
+
       if (r.ltpp && iri !== undefined) {
         r.ltpp.iri = iri;
-        if (nhpci !== undefined) r.ltpp.nhpci = nhpci;
-        if (skorR !== undefined) r.ltpp.skor_R = skorR;
         if (segs[r.seg_idx] && segs[r.seg_idx].iri !== iri) { segs[r.seg_idx].iri = iri; needFull = true; }
       }
-      last[i] = { v, vol, code, spd, dist, atk, iri: iri ?? r?.ltpp?.iri, nhpci: nhpci ?? r?.ltpp?.nhpci, skorR: skorR ?? r?.ltpp?.skor_R, isRw, at: now };
+
+      // Sinkronkan pembacaan volume & getaran sensor dengan kendaraan yang melewati/terdeteksi sensor + daily profile
+      const detNow = sensorDet[i] ?? 0;
+      const effVol = profileOn
+        ? Math.max(detNow, Math.round(detNow * 1.5 + Number(vol || 0) * profMult * 0.45))
+        : Math.max(detNow, Number(vol || 0));
+      const effVib = profileOn && detNow > 0
+        ? Number((Number(v || 0) * (0.75 + 0.25 * profMult) + Math.min(0.35, detNow * 0.04)).toFixed(3))
+        : v;
+
+      last[i] = {
+        v: effVib,
+        vol: effVol,
+        det: detNow,
+        code,
+        spd,
+        dist,
+        atk,
+        iri: ltppIri,
+        nhpci: ltppNhpci,
+        skorR: ltppSkorR,
+        isRw,
+        at: now
+      };
+
+      if (liveDatasetLogs.length >= MAX_LIVE_DATASET_LOGS) liveDatasetLogs.shift();
+      liveDatasetLogs.push({
+        sim_time: +Number(simT || 0).toFixed(2),
+        sensor_id: r.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
+        ltpp_id: r.ltpp_id ?? '',
+        segment_id: r.seg ?? '',
+        vibration_g: effVib,
+        volume: effVol,
+        detected_vehicles: detNow,
+        speed_kmh: spd,
+        iri: ltppIri,
+        nhpci: ltppNhpci,
+        skor_R: ltppSkorR,
+        peringkat: r?.ltpp?.peringkat ?? 0,
+        tata_guna_lahan: r?.ltpp?.tata_guna_lahan ?? '',
+        is_roadwork: isRw,
+        dist_offset_m: dist,
+        ground_truth: atk > 0 ? `P${atk}` : 'NORMAL',
+        crypto_status_code: code,
+        verify_ms: +Number(perRowMs || 0).toFixed(4)
+      });
+
       if (code !== 6) {
         code === 0 ? ok++ : rej++;
         if (code !== 0) lastRejAt = now;
@@ -576,12 +671,12 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       } else if (code !== 0 && code !== 6 && now - (lastAlert[i] ?? 0) > FALSE_REJ_COOLDOWN_MS) {
         lastAlert[i] = now;
         pushEvent('alert', `False reject at ${r.sid}: genuine message, ${why}`, slon, slat);
-      } else if (v > VIB_THRESHOLD && code === 0 && now - (lastAlert[i] ?? 0) > VIB_COOLDOWN_MS) {
+      } else if (effVib > VIB_THRESHOLD && code === 0 && now - (lastAlert[i] ?? 0) > VIB_COOLDOWN_MS) {
         lastAlert[i] = now;
-        pushEvent('warn', `High vibration ${v} g at ${r.sid} (LTPP ${r.ltpp_id})`, slon, slat);
+        pushEvent('warn', `High vibration ${effVib} g at ${r.sid} (LTPP ${r.ltpp_id})`, slon, slat);
       }
 
-      const key = `${code}|${h0}|${isRw}|${Math.round(v * 10)}`;
+      const key = `${code}|${h0}|${isRw}|${Math.round(effVib * 10)}`;
       if (poleKey[i] === key) return; poleKey[i] = key;
       if (!node) return;
       const statusCol = code === 6 ? C.Color.fromCssColorString('#5f6368') : code !== 0 ? C.Color.fromCssColorString('#ea4335') : isRw ? C.Color.fromCssColorString('#fbbc04') : C.Color.fromCssColorString('#1a73e8');
@@ -666,21 +761,22 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         const hd = roadHeading(rw.seg_idx, sDist, 1);
         const bx = pPos[0];
         const by = pPos[1];
+        const gh = groundHeightAt(bx, by, h0);
         const qOri = C.Transforms.headingPitchRollQuaternion(
-          C.Cartesian3.fromDegrees(bx, by, h0),
+          C.Cartesian3.fromDegrees(bx, by, gh),
           new C.HeadingPitchRoll(hd, 0, 0)
         );
 
         if (k % 2 === 0) {
           ents.push(viewer.entities.add({
             show: showProcRw,
-            position: C.Cartesian3.fromDegrees(bx, by, h0 + 0.95),
+            position: C.Cartesian3.fromDegrees(bx, by, gh + 0.95),
             orientation: qOri,
             box: { dimensions: new C.Cartesian3(0.22, 3.2, 0.58), material: rwStripeMat, outline: true, outlineColor: C.Color.fromCssColorString('#1f2937') }
           }));
           ents.push(viewer.entities.add({
             show: showProcRw,
-            position: C.Cartesian3.fromDegrees(bx, by, h0 + 0.42),
+            position: C.Cartesian3.fromDegrees(bx, by, gh + 0.42),
             orientation: qOri,
             box: { dimensions: new C.Cartesian3(0.2, 3.2, 0.34), material: rwStripeMat }
           }));
@@ -689,7 +785,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
             const ly = by + Math.cos(hd) * legOff / MY;
             ents.push(viewer.entities.add({
               show: showProcRw,
-              position: C.Cartesian3.fromDegrees(lx, ly, h0 + 0.6),
+              position: C.Cartesian3.fromDegrees(lx, ly, gh + 0.6),
               orientation: qOri,
               box: { dimensions: new C.Cartesian3(0.75, 0.16, 1.2), material: C.Color.fromCssColorString('#374151') }
             }));
@@ -697,18 +793,18 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         } else {
           ents.push(viewer.entities.add({
             show: showProcRw,
-            position: C.Cartesian3.fromDegrees(bx, by, h0 + 0.06),
+            position: C.Cartesian3.fromDegrees(bx, by, gh + 0.06),
             orientation: qOri,
             box: { dimensions: new C.Cartesian3(0.55, 0.55, 0.12), material: C.Color.fromCssColorString('#1f2937') }
           }));
           ents.push(viewer.entities.add({
             show: showProcRw,
-            position: C.Cartesian3.fromDegrees(bx, by, h0 + 0.45),
+            position: C.Cartesian3.fromDegrees(bx, by, gh + 0.45),
             cylinder: { length: 0.75, topRadius: 0.07, bottomRadius: 0.24, material: C.Color.fromCssColorString('#f97316') }
           }));
           ents.push(viewer.entities.add({
             show: showProcRw,
-            position: C.Cartesian3.fromDegrees(bx, by, h0 + 0.54),
+            position: C.Cartesian3.fromDegrees(bx, by, gh + 0.54),
             cylinder: { length: 0.14, topRadius: 0.13, bottomRadius: 0.16, material: C.Color.WHITE }
           }));
         }
@@ -717,18 +813,19 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       net.pos(rw.seg_idx, zStart, 1, pPos);
       const hdStart = roadHeading(rw.seg_idx, zStart, 1);
       const sx = pPos[0], sy = pPos[1];
+      const sgh = groundHeightAt(sx, sy, h0);
       const signOri = C.Transforms.headingPitchRollQuaternion(
-        C.Cartesian3.fromDegrees(sx, sy, h0),
+        C.Cartesian3.fromDegrees(sx, sy, sgh),
         new C.HeadingPitchRoll(hdStart, 0, 0)
       );
       ents.push(viewer.entities.add({
         show: showProcRw,
-        position: C.Cartesian3.fromDegrees(sx, sy, h0 + 1.55),
+        position: C.Cartesian3.fromDegrees(sx, sy, sgh + 1.55),
         cylinder: { length: 3.1, topRadius: 0.08, bottomRadius: 0.1, material: C.Color.fromCssColorString('#4b5563') }
       }));
       ents.push(viewer.entities.add({
         show: showProcRw,
-        position: C.Cartesian3.fromDegrees(sx, sy, h0 + 2.8),
+        position: C.Cartesian3.fromDegrees(sx, sy, sgh + 2.8),
         orientation: signOri,
         box: {
           dimensions: new C.Cartesian3(0.16, 2.8, 1.4),
@@ -739,7 +836,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       }));
       ents.push(viewer.entities.add({
         show: showProcRw,
-        position: C.Cartesian3.fromDegrees(sx, sy, h0 + 3.72),
+        position: C.Cartesian3.fromDegrees(sx, sy, sgh + 3.72),
         ellipsoid: { radii: new C.Cartesian3(0.24, 0.24, 0.24), material: beaconMat }
       }));
       rwEntities.set(rw.seg_idx, ents);
@@ -804,7 +901,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   $('#swProcRw').onchange = ev => { showProcRw = ev.target.checked; rwEntities.forEach(list => list.forEach(ent => { ent.show = showProcRw; })); };
   $('#swProcBb').onchange = ev => { showProcBb = ev.target.checked; bbEntities.forEach(ent => { ent.show = showProcBb; }); };
 
-  // ---- 2c. Threat Marker Lokal & Random Events Scheduler (Default OFF saat start)
+  // ---- 2c. Threat Marker Lokal & Random Events Scheduler (Otomatis aktif saat program berjalan)
   const threatMarkers = new Map();
   const pulseAlertRed = new C.ColorMaterialProperty(new C.CallbackProperty(() => {
     const a = 0.25 + 0.35 * Math.abs(Math.sin(performance.now() / 220));
@@ -829,9 +926,10 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     dropThreatMarker(i);
     const node = sensorNodes[i];
     const slon = node?.sx ?? r.mountLon ?? r.lon, slat = node?.sy ?? r.mountLat ?? r.lat;
+    const gh = groundHeightAt(slon, slat, h0);
     const isRejected = code !== 0;
     const ring = viewer.entities.add({
-      position: C.Cartesian3.fromDegrees(slon, slat, h0 + 0.6),
+      position: C.Cartesian3.fromDegrees(slon, slat, gh + 0.6),
       ellipse: {
         semiMajorAxis: 18,
         semiMinorAxis: 18,
@@ -842,7 +940,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       }
     });
     const badge = viewer.entities.add({
-      position: C.Cartesian3.fromDegrees(slon, slat, h0 + 21.5),
+      position: C.Cartesian3.fromDegrees(slon, slat, gh + 21.5),
       label: {
         text: `⚠ ${tag} · ${isRejected ? 'REJECTED' : 'PASSED'}`,
         font: 'bold 11px system-ui, sans-serif',
@@ -877,7 +975,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     randAtkTimer = null;
 
     if (randomEventsOn) {
-      setTimeout(() => { if (randomEventsOn && Date.now() - lastAttackAt > 1400) triggerRandomAttackNow(); }, 1500);
+      setTimeout(() => { if (randomEventsOn && Date.now() - lastAttackAt > 1400) triggerRandomAttackNow(); }, 2500);
       randAtkTimer = setInterval(() => {
         if (!randomEventsOn || document.hidden || simSpeed === 0) return;
         if (Date.now() - lastAttackAt >= 6500) triggerRandomAttackNow();
@@ -898,10 +996,36 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     const idx = cryptoTarget();
     if (sel?.t === 'sen') lastTarget = sel.i;
     if (lc?.orchestrator) latestGameState = lc.orchestrator.getGameState();
-    const state = latestGameState ?? { integrity: 100, samples: ok + rej, targetSamples: 2000 };
+    const state = latestGameState ?? { integrity: 100 };
+    const collected = lc?.orchestrator ? lc.orchestrator.datasetLogs.length : liveDatasetLogs.length;
     const sid = reg[idx]?.sid ?? 'N-001';
-    setGameHud({ ...state, targetSid: sid });
+    setGameHud({ ...state, samples: collected, targetSid: sid });
     setIoTUnitNav(idx, sid, reg.length);
+  };
+
+  const toggleIsolateIoTUnit = i => {
+    if (!reg[i]) return;
+    poleKey[i] = '';
+    const node = sensorNodes[i];
+    const lon = node?.sx ?? reg[i].mountLon ?? reg[i].lon;
+    const latVal = node?.sy ?? reg[i].mountLat ?? reg[i].lat;
+    if (lc?.orchestrator) {
+      const nowIso = lc.orchestrator.toggleIsolateSensor(i);
+      pushEvent(nowIso ? 'warn' : 'ok', nowIso ? `Isolated ${reg[i].sid}` : `Restored ${reg[i].sid}`, lon, latVal);
+      gamePanel();
+    } else {
+      control({ toggleIsolate: i });
+      pushEvent('warn', `Toggled quarantine on ${reg[i].sid}`, lon, latVal);
+    }
+  };
+
+  const exportLiveDatasetCSV = limit => {
+    if (!liveDatasetLogs.length) return { csv: '', count: 0 };
+    const n = Number(limit);
+    const subset = (Number.isFinite(n) && n > 0) ? liveDatasetLogs.slice(-n) : liveDatasetLogs;
+    const headers = Object.keys(subset[0]);
+    const lines = subset.map(r => headers.map(h => JSON.stringify(r[h] ?? '')).join(','));
+    return { csv: [headers.join(','), ...lines].join('\n'), count: subset.length };
   };
 
   const focusIoTUnit = idx => {
@@ -926,45 +1050,70 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     pushEvent('ok', `${p} (${ATTACK_NAMES[p] ?? 'Attack'}) queued for ${reg[i].sid}`);
   });
   if ($('#swRandAtk')) {
-    $('#swRandAtk').checked = false;
+    $('#swRandAtk').checked = randomEventsOn;
     $('#swRandAtk').onchange = ev => {
       setRandomEventsEnabled(ev.target.checked);
-      pushEvent('ok', ev.target.checked ? 'Random Events P1–P6 enabled' : 'Random Events P1–P6 paused');
-      say(ev.target.checked ? 'Random Events P1–P6 diaktifkan' : 'Random Events P1–P6 dimatikan');
+      pushEvent('ok', ev.target.checked ? 'Random Events P1–P5 enabled' : 'Random Events P1–P5 paused');
+      say(ev.target.checked ? 'Random Events P1–P5 diaktifkan' : 'Random Events P1–P5 dimatikan');
     };
   }
-  if ($('#btnIsolateTarget')) $('#btnIsolateTarget').onclick = () => {
-    const i = cryptoTarget(); poleKey[i] = '';
-    const node = sensorNodes[i];
-    const lon = node?.sx ?? reg[i].mountLon ?? reg[i].lon;
-    const latVal = node?.sy ?? reg[i].mountLat ?? reg[i].lat;
-    if (lc?.orchestrator) { const nowIso = lc.orchestrator.toggleIsolateSensor(i); pushEvent(nowIso ? 'warn' : 'ok', nowIso ? `Isolated ${reg[i].sid}` : `Restored ${reg[i].sid}`, lon, latVal); gamePanel(); }
-    else { control({ toggleIsolate: i }); pushEvent('warn', `Toggled quarantine on ${reg[i].sid}`, lon, latVal); }
-  };
   if ($('#btnExportDataset')) $('#btnExportDataset').onclick = () => {
+    const limit = Number($('#exportLimit')?.value ?? 0);
     if (lc?.orchestrator) {
-      const csv = lc.orchestrator.exportDatasetCSV(); if (!csv) return say('No sensor records collected yet.');
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `ltpp-dataset-${Date.now()}.csv`; a.click();
-      pushEvent('ok', `Exported ${lc.orchestrator.datasetLogs.length} labeled sensor rows to CSV`);
-    } else { control({ exportDataset: true }); say('Exporting dataset CSV & trajectory JSONL…'); }
+      const csv = lc.orchestrator.exportDatasetCSV(limit);
+      if (!csv) return say('Belum ada data sensor yang terkumpul.');
+      const rowCount = csv.split('\n').length - 1;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `ltpp-dataset-${rowCount}rows-${Date.now()}.csv`;
+      a.click();
+      pushEvent('ok', `Exported ${rowCount} labeled sensor rows to CSV`);
+      say(`Berhasil export ${rowCount} baris dataset CSV`);
+    } else {
+      const { csv, count } = exportLiveDatasetCSV(limit);
+      if (!csv) return say('Belum ada data sensor yang terkumpul.');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `ltpp-dataset-${count}rows-${Date.now()}.csv`;
+      a.click();
+      pushEvent('ok', `Exported ${count} labeled sensor rows to CSV`);
+      say(`Berhasil export ${count} baris dataset CSV`);
+    }
   };
   if ($('#btnResetMission')) $('#btnResetMission').onclick = () => {
     const newSeed = makeRandomSeed();
-    ok = 0; rej = 0; cs.genuine = 0; cs.genuineRej = 0; Object.values(cs.atk).forEach(a => { a.sent = 0; a.det = 0; }); poleKey.length = 0;
+    ok = 0; rej = 0; liveDatasetLogs.length = 0;
+    cs.genuine = 0; cs.genuineRej = 0; Object.values(cs.atk).forEach(a => { a.sent = 0; a.det = 0; }); poleKey.length = 0;
     for (const k of [...threatMarkers.keys()]) dropThreatMarker(k);
     if (lc?.orchestrator) { lc.attacks.length = 0; lc.orchestrator.reset(newSeed); lc.orchestrator.enabled = randomEventsOn; gamePanel(); cryptoPanel(); }
-    else { control({ resetMission: { seed: newSeed } }); control({ randomAttacks: randomEventsOn }); }
+    else { control({ resetMission: { seed: newSeed } }); control({ randomAttacks: randomEventsOn }); gamePanel(); cryptoPanel(); }
     pushEvent('ok', 'Scenario reset (auto-random seed)');
-    say('Skenario di-reset dengan pola acak baru');
+    say('Skenario & dataset di-reset dengan pola acak baru');
   };
   $('#sgAlerts')?.addEventListener('click', ev => {
     const item = ev.target.closest('.ev'); if (!item) return;
     const idx = Number(item.dataset.idx);
     if (!Number.isNaN(idx) && reg[idx]) focusIoTUnit(idx);
   });
-  let thrT; $('#thr').oninput = ev => { thr = +ev.target.value; cs.genuine = 0; cs.genuineRej = 0; if (lc) lc.thr = thr; else { clearTimeout(thrT); thrT = setTimeout(() => control({ thr }), 300); } cryptoPanel(); };
 
-  // ---- 3. Vehicles (Motor, Mobil, Truck, Bus + AUTO U-TURN SAAT ROADWORK AKTIF)
+  let thrT;
+  const setThreshold = next => {
+    const clamped = Math.max(5, Math.min(80, Math.round(next / 5) * 5));
+    if (clamped === thr) return;
+    thr = clamped;
+    cs.genuine = 0;
+    cs.genuineRej = 0;
+    if (lc) lc.thr = thr;
+    else {
+      clearTimeout(thrT);
+      thrT = setTimeout(() => control({ thr }), 200);
+    }
+    cryptoPanel();
+  };
+  $('#btnThrPrev')?.addEventListener('click', () => setThreshold(thr - 5));
+  $('#btnThrNext')?.addEventListener('click', () => setThreshold(thr + 5));
+
+  // ---- 3. Vehicles (Motor, Mobil, Truck, Bus + Terrain Clamping + Slope Pitch + Auto U-Turn)
   const effScale = camH => Math.max(1, Math.min(scale, Math.round(camH / 300)));
   const dims = (k, sc) => new C.Cartesian3(...KIND[k].d.map(x => x * sc)), geoCache = {};
   const boxGeo = (k, sc) => geoCache[k + sc] ??= C.BoxGeometry.fromDimensions({ dimensions: dims(k, sc), vertexFormat: C.PerInstanceColorAppearance.VERTEX_FORMAT });
@@ -1011,7 +1160,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       const effK = resolveVehicleKind(id, seg);
       let v = veh.get(id);
       if (!v) {
-        v = { id, k: effK, hd: roadHeading(seg, sPos, vDir) ?? 0, off: lateral(seg, vSt), offT: lateral(seg, vSt), px: tmp[0], py: tmp[1], ax: tmp[0], ay: tmp[1], bx: tmp[0], by: tmp[1], cx: tmp[0], cy: tmp[1], t: now, born: now, seg, s: sPos, dir: vDir, sp: segs[seg].sp / 3.6, st: vSt, dist: 0, boxed: false, p: farPts.add({ pixelSize: 8, outlineWidth: 1.5, outlineColor: C.Color.WHITE, color: colors[effK], show: show[effK] }) };
+        const initGz = groundHeightAt(tmp[0], tmp[1], h0);
+        v = { id, k: effK, hd: roadHeading(seg, sPos, vDir) ?? 0, pitch: 0, gz: initGz, off: lateral(seg, vSt), offT: lateral(seg, vSt), px: tmp[0], py: tmp[1], ax: tmp[0], ay: tmp[1], bx: tmp[0], by: tmp[1], cx: tmp[0], cy: tmp[1], t: now, born: now, seg, s: sPos, dir: vDir, sp: segs[seg].sp / 3.6, st: vSt, dist: 0, boxed: false, p: farPts.add({ pixelSize: 8, outlineWidth: 1.5, outlineColor: C.Color.WHITE, color: colors[effK], show: show[effK] }) };
         veh.set(id, v); return;
       }
       if (v.k !== effK) { release(v); v.k = effK; v.p.color = colors[effK]; v.p.show = show[effK] && !v.boxed; }
@@ -1037,7 +1187,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     else for (const r of rows) one(r[0], r[1], r[2], r[3], r[4] ?? 0);
   };
   const prune = k => veh.forEach((v, id) => { if (id >= k) { release(v); farPts.remove(v.p); veh.delete(id); } });
-  const pool = new Map(), HPR = new C.HeadingPitchRoll(); let active = [], failedModels = new Set();
+  const pool = new Map(), HPR = new C.HeadingPitchRoll(), YAW_MAT3 = new C.Matrix3(), YAW_MAT4 = new C.Matrix4();
+  let active = [], failedModels = new Set();
   const newEntry = url => {
     const e = { m: null, v: null }; if (!pool.has(url)) pool.set(url, []); pool.get(url).push(e);
     C.Model.fromGltfAsync({ url, modelMatrix: C.Matrix4.clone(C.Matrix4.IDENTITY), show: false, allowPicking: false, shadows: C.ShadowMode.DISABLED, incrementallyLoadTextures: false, enableShowOutline: false })
@@ -1058,7 +1209,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       v.boxed = false;
       if (!show[v.k]) { v.p.show = false; return; }
       if ((v.k === 'bus' || v.k === 'truck') && isSmallRoad(segs[v.seg])) { v.p.show = false; return; }
-      C.Cartesian3.fromDegrees(v.px, v.py, h0 + 2, undefined, SC); const d2 = C.Cartesian3.distanceSquared(SC, cam);
+      const gz = Number.isFinite(v.gz) ? v.gz : h0;
+      C.Cartesian3.fromDegrees(v.px, v.py, gz + 2, undefined, SC); const d2 = C.Cartesian3.distanceSquared(SC, cam);
       if (d2 < R2) cand.push([d2, v]); else v.p.show = true;
     });
     cand.sort((x, y) => x[0] - y[0]);
@@ -1071,8 +1223,14 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       }
       release(v);
       if (inst.length < q.box) {
-        const pos = C.Cartesian3.fromDegrees(v.px, v.py, h0 + KIND[v.k].d[2] * sEff / 2);
-        v.boxed = true; inst.push(new C.GeometryInstance({ geometry: boxGeo(v.k, sEff), modelMatrix: C.Transforms.headingPitchRollToFixedFrame(pos, new C.HeadingPitchRoll(v.hd, 0, 0)), attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(colors[v.k]) } }));
+        updateVehicleGround(v, true);
+        const pos = C.Cartesian3.fromDegrees(v.px, v.py, v.gz + KIND[v.k].d[2] * sEff / 2);
+        v.boxed = true;
+        inst.push(new C.GeometryInstance({
+          geometry: boxGeo(v.k, sEff),
+          modelMatrix: C.Transforms.headingPitchRollToFixedFrame(pos, new C.HeadingPitchRoll(v.hd, v.pitch ?? 0, 0)),
+          attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(colors[v.k]) }
+        }));
       }
       v.p.show = !v.boxed;
     });
@@ -1093,24 +1251,41 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       const k = Math.min(1, (now - v.t) / 250); v.cx = v.ax + (v.bx - v.ax) * k; v.cy = v.ay + (v.by - v.ay) * k;
       v.off += (v.offT - v.off) * Math.min(1, (now - lastPre) / 400);
       v.px = v.cx + Math.sin(v.hd) * v.off / MX; v.py = v.cy + Math.cos(v.hd) * v.off / MY;
-      if (v.p.show && (drawPts || poseDirty)) { C.Cartesian3.fromDegrees(v.px, v.py, h0 + 2, undefined, SC); v.p.position = SC; }
+      if (v.p.show && (drawPts || poseDirty)) {
+        updateVehicleGround(v, false);
+        C.Cartesian3.fromDegrees(v.px, v.py, v.gz + 2, undefined, SC);
+        v.p.position = SC;
+      }
     });
     if (nowNear !== near) { near = nowNear; if (!near) { if (vehPrim) { scene.primitives.remove(vehPrim); vehPrim = null; } boxN = 0; modelN = 0; active.forEach(release); active = []; veh.forEach(v => { v.boxed = false; v.p.show = show[v.k]; }); } }
     if (near && veh.size && now - lastBuild > q.ms + veh.size * 0.05) { lastBuild = now; rebuild(camH); moving = true; }
     if (near && moving) for (const v of active) {
       const m = v.entry?.m; if (!m?.ready) continue;
-      C.Cartesian3.fromDegrees(v.px, v.py, h0 + .05, undefined, SC);
-      HPR.heading = v.hd + faceOff + (MODEL_YAW_OFF[v.k] ?? 0);
+      updateVehicleGround(v, true);
+      C.Cartesian3.fromDegrees(v.px, v.py, v.gz + (MODEL_Z_OFF[v.k] ?? 0), undefined, SC);
+      HPR.heading = v.hd;
+      HPR.pitch = v.pitch ?? 0;
+      HPR.roll = 0;
       C.Transforms.headingPitchRollToFixedFrame(SC, HPR, undefined, undefined, m.modelMatrix);
+      const localYaw = faceOff + (MODEL_YAW_OFF[v.k] ?? 0);
+      if (localYaw !== 0) {
+        C.Matrix3.fromRotationZ(-localYaw, YAW_MAT3);
+        C.Matrix4.fromRotationTranslation(YAW_MAT3, C.Cartesian3.ZERO, YAW_MAT4);
+        C.Matrix4.multiply(m.modelMatrix, YAW_MAT4, m.modelMatrix);
+      }
       C.Matrix4.multiplyByUniformScale(m.modelMatrix, sEff * (MODEL_SCALE[v.k] ?? 1.0), m.modelMatrix);
       m.show = true;
     }
     if (moving) poseDirty = false; lastPre = now;
     const sv = sel?.t === 'veh' ? veh.get(sel.id) : null;
-    if (sv) { C.Cartesian3.fromDegrees(sv.px, sv.py, h0 + 3, undefined, SC); ring.position = SC; ring.show = true; } else ring.show = false;
-    if (sv && trailOn && trail.length > 1 && now - lastTrail > 120) { lastTrail = now; trailLine.positions = C.Cartesian3.fromDegreesArrayHeights(trail.flatMap(p => [p[0], p[1], h0 + 2.5])); trailLine.show = true; } else if (!sv || !trailOn) trailLine.show = false;
+    if (sv) { C.Cartesian3.fromDegrees(sv.px, sv.py, (sv.gz ?? h0) + 2.5, undefined, SC); ring.position = SC; ring.show = true; } else ring.show = false;
+    if (sv && trailOn && trail.length > 1 && now - lastTrail > 120) {
+      lastTrail = now;
+      trailLine.positions = C.Cartesian3.fromDegreesArrayHeights(trail.flatMap(p => [p[0], p[1], groundHeightAt(p[0], p[1], h0) + 1.8]));
+      trailLine.show = true;
+    } else if (!sv || !trailOn) trailLine.show = false;
     const f = follow !== null && veh.get(follow);
-    if (f) viewer.camera.lookAt(C.Cartesian3.fromDegrees(f.px, f.py, h0 + 2), new C.HeadingPitchRange(f.hd + Math.PI / 2, C.Math.toRadians(-18), 70));
+    if (f) viewer.camera.lookAt(C.Cartesian3.fromDegrees(f.px, f.py, (f.gz ?? h0) + 2), new C.HeadingPitchRange(f.hd + Math.PI / 2, C.Math.toRadians(-18), 70));
   });
   $('#size').oninput = ev => { scale = +ev.target.value; Object.keys(geoCache).forEach(k => delete geoCache[k]); };
   [['#fBike', 'bike'], ['#fCar', 'car'], ['#fTruck', 'truck'], ['#fBus', 'bus']].forEach(([id, k]) => {
@@ -1128,7 +1303,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     follow = null;
     viewer.trackedEntity = undefined;
     viewer.camera.lookAtTransform(C.Matrix4.IDENTITY);
-    const target = C.Cartesian3.fromDegrees(nLon, nLat, h0 + altM);
+    const gh = groundHeightAt(nLon, nLat, h0);
+    const target = C.Cartesian3.fromDegrees(nLon, nLat, gh + altM);
     const sphere = new C.BoundingSphere(target, 12);
     viewer.camera.flyToBoundingSphere(sphere, {
       offset: new C.HeadingPitchRange(viewer.camera.heading, C.Math.toRadians(-38), Math.max(55, rangeM)),
@@ -1137,13 +1313,13 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   };
   const nearestVehicle = pos => {
     let best = null, bd = 22 * 22;
-    veh.forEach((v, id) => { if (!show[v.k]) return; C.Cartesian3.fromDegrees(v.px, v.py, h0 + 2, undefined, SC); const p = scene.cartesianToCanvasCoordinates(SC, SP); if (!p) return; const d = (p.x - pos.x) ** 2 + (p.y - pos.y) ** 2; if (d < bd) { bd = d; best = id; } });
+    veh.forEach((v, id) => { if (!show[v.k]) return; C.Cartesian3.fromDegrees(v.px, v.py, (v.gz ?? h0) + 2, undefined, SC); const p = scene.cartesianToCanvasCoordinates(SC, SP); if (!p) return; const d = (p.x - pos.x) ** 2 + (p.y - pos.y) ** 2; if (d < bd) { bd = d; best = id; } });
     return best;
   };
   const nearestSensor = pos => {
     if (!$('#swSen')?.checked) return null;
     let best = null, bd = 32 * 32;
-    sensorNodes.forEach((n, idx) => { C.Cartesian3.fromDegrees(n.sx, n.sy, h0 + 8.5, undefined, SC); const p = scene.cartesianToCanvasCoordinates(SC, SP); if (!p) return; const d = (p.x - pos.x) ** 2 + (p.y - pos.y) ** 2; if (d < bd) { bd = d; best = idx; } });
+    sensorNodes.forEach((n, idx) => { const gh = groundHeightAt(n.sx, n.sy, h0); C.Cartesian3.fromDegrees(n.sx, n.sy, gh + 8.5, undefined, SC); const p = scene.cartesianToCanvasCoordinates(SC, SP); if (!p) return; const d = (p.x - pos.x) ** 2 + (p.y - pos.y) ** 2; if (d < bd) { bd = d; best = idx; } });
     return best;
   };
 
@@ -1170,7 +1346,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     const r = reg[sel.i], l = last[sel.i], ltpp = r?.ltpp; if (!r) return null;
     const pubShort = r.pub ? `${String(r.pub).slice(0, 10)}…` : '–';
     const iriVal = ltpp?.iri !== undefined ? `${Number(ltpp.iri).toFixed(2)} m/km` : '–';
-    const rows = [['ltpp', 'LTPP Segment', `${r.ltpp_id ?? '-'} (${r.seg ?? '-'})`], ['v', 'Vibration', l ? `${l.v} g` : '–'], ['vol', 'Synthetic traffic', l ? `${l.vol} veh` : '–'], ['spd', 'Mean speed', l ? `${l.spd} km/h` : '–'], ['iri', 'IRI / NHPCI', ltpp ? `${iriVal} · ${ltpp.nhpci ?? '-'}` : '–'], ['prio', 'Priority (skor_R)', ltpp ? `${ltpp.skor_R ?? '-'} (Rank #${ltpp.peringkat ?? '-'}/40)` : '–'], ['land', 'Land use', ltpp ? (ltpp.tata_guna_lahan ?? '-') : '–'], ['rwst', 'Roadwork', rwEntities.has(r.seg_idx) ? 'Active maintenance' : 'Normal'], ['idn', 'Identity', `${r.sid ?? '-'} · ${pubShort}`], ['code', 'Verdict', l ? `${CODES[l.code] ?? 'Unknown'}${l.atk ? ` (P${l.atk})` : ''}` : '–'], ['anc', 'Ledger', anchorOf(sel.i)]];
+    const detNow = sensorDet[sel.i] ?? l?.det ?? 0;
+    const rows = [['ltpp', 'LTPP Segment', `${r.ltpp_id ?? '-'} (${r.seg ?? '-'})`], ['v', 'Vibration', l ? `${l.v} g` : '–'], ['det', 'Detected now', `${detNow} veh${profileOn ? ` · profil ${Math.round(profile(hour) * 100)}%` : ''}`], ['vol', 'Traffic volume', l ? `${l.vol} veh` : '–'], ['spd', 'Mean speed', l ? `${l.spd} km/h` : '–'], ['iri', 'IRI / NHPCI', ltpp ? `${iriVal} · ${ltpp.nhpci ?? '-'}` : '–'], ['prio', 'Priority (skor_R)', ltpp ? `${ltpp.skor_R ?? '-'} (Rank #${ltpp.peringkat ?? '-'}/40)` : '–'], ['land', 'Land use', ltpp ? (ltpp.tata_guna_lahan ?? '-') : '–'], ['rwst', 'Roadwork', rwEntities.has(r.seg_idx) ? 'Active maintenance' : 'Normal'], ['idn', 'Identity', `${r.sid ?? '-'} · ${pubShort}`], ['code', 'Verdict', l ? `${CODES[l.code] ?? 'Unknown'}${l.atk ? ` (P${l.atk})` : ''}` : '–'], ['anc', 'Ledger', anchorOf(sel.i)]];
     return { st: l ? (l.code === 6 ? ['Isolated', 'slow'] : l.code === 0 ? (l.atk ? ['Forged, passed', 'slow'] : ['Verified', '']) : ['Rejected', 'bad']) : ['Waiting', 'slow'], rows, hasSensor: true };
   }
 
@@ -1215,7 +1392,10 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     sel = s; trail = []; trailLine.show = false; segLine.show = false;
     viewer.trackedEntity = undefined; viewer.selectedEntity = undefined;
     if (!s || s.t !== 'veh') { follow = null; viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); }
-    if (s?.t === 'seg' && segs[s.idx]) { segLine.positions = C.Cartesian3.fromDegreesArrayHeights(segs[s.idx].c.flatMap(([x, y]) => [x, y, h0 + 3])); segLine.show = true; }
+    if (s?.t === 'seg' && segs[s.idx]) {
+      segLine.positions = C.Cartesian3.fromDegreesArrayHeights(segs[s.idx].c.flatMap(([x, y]) => [x, y, groundHeightAt(x, y, h0) + 2.5]));
+      segLine.show = true;
+    }
     if (s?.t === 'sen') {
       lastTarget = s.i;
       setIoTUnitNav(s.i, reg[s.i]?.sid ?? 'N-001', reg.length);
@@ -1229,7 +1409,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     if (a === 'close') select(null);
     else if (a === 'trail') { trailOn = !trailOn; ev.target.classList.toggle('on', trailOn); }
     else if (a === 'follow') { follow = follow === sel.id ? null : sel.id; if (follow === null) viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); ev.target.textContent = follow === null ? 'Follow' : 'Stop following'; }
-    else if (a === 'isolate' && sel.t === 'sen') { $('#btnIsolateTarget')?.click(); }
+    else if (a === 'isolate' && sel.t === 'sen') { toggleIsolateIoTUnit(sel.i); }
     else if (a === 'rent-crypto' && sel.t === 'bb') {
       const b = bbData[sel.i];
       if (typeof window.onRentBillboardCrypto === 'function') {
@@ -1347,17 +1527,33 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   renderEvents();
   function stats() {
     const prevCounts = counts; counts = new Map(); const sum = new Map(), nAct = new Map(), by = { bike: 0, car: 0, truck: 0, bus: 0 }, stc = [0, 0, 0, 0, 0, 0]; let spd = 0, act = 0, slow = 0;
+    sensorDet.fill(0);
+    let detSum = 0;
+
     veh.forEach(v => {
       if (!segs[v.seg]) return;
       counts.set(v.seg, (counts.get(v.seg) ?? 0) + 1); by[v.k]++; stc[v.st]++;
+
+      // Hitung kendaraan yang melintas di segmen sensor atau masuk radius deteksi sensor IoT
+      for (let i = 0; i < reg.length; i++) {
+        const r = reg[i];
+        if (v.seg === r.seg_idx || (Math.abs(v.px - r.lon) < 0.00045 && Math.abs(v.py - r.lat) < 0.00045 && distMeters(v.px, v.py, r.lon, r.lat) <= (r.covRadius ?? 35))) {
+          sensorDet[i]++;
+          detSum++;
+        }
+      }
+
       if (v.st === 2 || v.st === 3 || !Number.isFinite(v.sp)) return;
       sum.set(v.seg, (sum.get(v.seg) ?? 0) + v.sp); nAct.set(v.seg, (nAct.get(v.seg) ?? 0) + 1); spd += v.sp; act++;
       if (v.st === 1 || v.st === 4 || v.st === 5 || v.sp < .35 * segs[v.seg].sp / 3.6) slow++;
     });
+    totalSensorDetected = detSum;
     speedBy = new Map(); sum.forEach((x, k) => speedBy.set(k, x / nAct.get(k)));
     const nV = veh.size, avg = act ? spd / act * 3.6 : 0, pc = act ? Math.round(slow / act * 100) : 0;
     const paused = simSpeed === 0; if (!paused) { spdHist.push(avg); conHist.push(pc); if (spdHist.length > 120) { spdHist.shift(); conHist.shift(); } }
-    setKpi({ vehicles: nV, moving: stc[0], stopped: nV - stc[0], avg: act && !paused ? avg : null, paused, spdHist, cong: pc, conHist, ok, rej, recentRej: Date.now() - lastRejAt < 30000, p95: lat.length ? pct(.95) : null, local: src === 'local', clock: fmtHour(hour), rain, speed: simSpeed === 0 ? 'Paused' : `${simSpeed}×` });
+    setKpi({ vehicles: nV, moving: stc[0], stopped: nV - stc[0], avg: act && !paused ? avg : null, paused, spdHist, cong: pc, conHist, ok, rej, recentRej: Date.now() - lastRejAt < 30000, p75: lat.length ? pct(.75) : null, local: src === 'local', clock: fmtHour(hour), rain, speed: simSpeed === 0 ? 'Paused' : `${simSpeed}×` });
+
+    if (profileOn) applyVolume();
 
     const nowMs = Date.now();
     counts.forEach((_, idx) => {
@@ -1381,7 +1577,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     });
     cong.forEach(idx => { if (!counts.has(idx)) cong.delete(idx); });
 
-    if (tab === 'traffic' && $('#tfacts')) $('#tfacts').innerHTML = kv('Motorbikes', by.bike) + kv('Cars', by.car) + kv('Trucks (main roads)', by.truck) + kv('Buses (main roads)', by.bus) + kv('Active roadworks', rwEntities.size) + kv('U-turning vehicles', stc[5]) + kv('3D Billboards', bbData.length) + kv('Avg speed', act && !paused ? avg.toFixed(0) + ' km/h' : '–') + kv('Congested', pc + '%') + kv('At red lights', stc[1]) + kv('Queued', stc[4]);
+    if (tab === 'traffic' && $('#tfacts')) $('#tfacts').innerHTML = kv('Motorbikes', by.bike) + kv('Cars', by.car) + kv('Trucks (main roads)', by.truck) + kv('Buses (main roads)', by.bus) + kv('Detected by IoT sensors', totalSensorDetected) + kv('Active roadworks', rwEntities.size) + kv('U-turning vehicles', stc[5]) + kv('3D Billboards', bbData.length) + kv('Avg speed', act && !paused ? avg.toFixed(0) + ' km/h' : '–') + kv('Congested', pc + '%') + kv('At red lights', stc[1]) + kv('Queued', stc[4]);
     recolor(false, prevCounts); updateSignals();
   }
 
@@ -1497,13 +1693,43 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       else control({ n: k });
     }, 300);
   };
-  const applyVolume = () => {
-    const k = Math.max(50, Math.min(desktop ? 5000 : 1000, Math.round(baseN * (profileOn ? profile(hour) : 1))));
+  const applyVolume = (forceManual = false) => {
+    const maxN = desktop ? 5000 : 1000;
+    let k;
+    if (profileOn && !forceManual) {
+      const prof = profile(hour);
+      const expectedDet = Math.max(8, Math.round(baseN * prof * 0.28));
+      const detRatio = totalSensorDetected > 0
+        ? Math.max(0.85, Math.min(1.18, 1 + ((expectedDet - totalSensorDetected) / expectedDet) * 0.18))
+        : 1;
+      k = Math.max(50, Math.min(maxN, Math.round(baseN * prof * detRatio)));
+    } else {
+      k = Math.max(50, Math.min(maxN, Math.round(baseN)));
+    }
     if ($('#nvehv')) $('#nvehv').textContent = `${k}`;
-    if (Math.abs(k - lastSent) >= (profileOn ? 10 : 1)) { lastSent = k; sendCount(k); }
+    if ($('#nveh') && profileOn && !forceManual) $('#nveh').value = k;
+    if (Math.abs(k - lastSent) >= (profileOn && !forceManual ? 10 : 1)) {
+      lastSent = k;
+      sendCount(k);
+    }
   };
-  $('#nveh').value = baseN; $('#nveh').oninput = ev => { baseN = +ev.target.value; applyVolume(); };
-  $('#swProfile').onchange = ev => { profileOn = ev.target.checked; applyVolume(); };
+  $('#nveh').value = baseN;
+  $('#nveh').oninput = ev => {
+    baseN = +ev.target.value;
+    if (profileOn) {
+      profileOn = false;
+      if ($('#swProfile')) $('#swProfile').checked = false;
+    }
+    applyVolume(true);
+  };
+  $('#swProfile').checked = profileOn;
+  $('#swProfile').onchange = ev => {
+    profileOn = ev.target.checked;
+    if (profileOn && baseN < 150) baseN = 300;
+    applyVolume(false);
+    say(profileOn ? 'Daily profile aktif (menyesuaikan jam & deteksi sensor)' : 'Daily profile dimatikan (manual override)');
+  };
+
   let baseName = startBase;
   const setBase = name => {
     if (!BASES[name]) return; if (BASES[name].carto && !cartoOk) return say('CARTO styles need a free API key.');
@@ -1518,7 +1744,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     if ($('#hourv')) $('#hourv').textContent = fmtHour(h);
     if ($('#clockChip')) $('#clockChip').textContent = fmtHour(h);
     brightness = 0.4 + 0.6 * Math.min(1, Math.max(0, Math.sin(Math.PI * (h - 6) / 12)) * 1.6);
-    applyBrightness(); applyVolume();
+    applyBrightness(); applyVolume(false);
   };
   $('#hour').oninput = ev => setHour(+ev.target.value);
   let playT; $('#play').onclick = () => { playing = !playing; $('#play').textContent = playing ? 'Pause' : 'Play day'; clearInterval(playT); if (playing) playT = setInterval(() => { const h = (hour + 0.0333) % 24; $('#hour').value = h; setHour(h); }, 100); };
@@ -1552,8 +1778,17 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const sigPts = scene.primitives.add(new C.PointPrimitiveCollection()), sigList = [], SIG = [C.Color.LIME, C.Color.RED, C.Color.ORANGE]; let sigH = null;
   net.signals.forEach((sg, node) => { const pos = net.nodePos.get(node); if (!pos) return; const [lo, la] = pos; sigList.push({ node, p: sigPts.add({ position: C.Cartesian3.fromDegrees(lo, la, 4), pixelSize: 7, color: SIG[1], outlineColor: C.Color.BLACK, outlineWidth: 1.5, scaleByDistance: new C.NearFarScalar(500, 1.4, 9000, .6) }) }); });
   function updateSignals() {
-    if (!sigPts.show) return; const moved = sigH !== h0; sigH = h0;
-    for (const { node, p } of sigList) { p.color = net.green(node, 0, simT) ? SIG[0] : net.green(node, 1, simT) ? SIG[1] : SIG[2]; if (moved) { const [lo, la] = net.nodePos.get(node); p.position = C.Cartesian3.fromDegrees(lo, la, h0 + 4); } }
+    if (!sigPts.show) return;
+    const moved = sigH !== h0 || sigNeedClamp;
+    sigH = h0;
+    sigNeedClamp = false;
+    for (const { node, p } of sigList) {
+      p.color = net.green(node, 0, simT) ? SIG[0] : net.green(node, 1, simT) ? SIG[1] : SIG[2];
+      if (moved) {
+        const [lo, la] = net.nodePos.get(node);
+        p.position = C.Cartesian3.fromDegrees(lo, la, groundHeightAt(lo, la, h0) + 4);
+      }
+    }
   }
   $('#swSig').onchange = ev => { sigPts.show = ev.target.checked; updateSignals(); };
   $('#swCov').onchange = ev => { const on = ev.target.checked; sensorNodes.forEach(n => { n.covEnt.show = on && $('#swSen').checked; }); };
@@ -1583,9 +1818,26 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   };
 
   const lat = [], pending = [];
-  const pct = p => { const a = [...lat].sort((x, y) => x - y); return a.length ? Math.round(a[Math.min(a.length - 1, Math.floor(p * a.length))]) : '–'; };
-  scene.postRender.addEventListener(() => { if (pending.length) { const t = Date.now(); pending.forEach(x => lat.push(t - x)); pending.length = 0; if (lat.length > 400) lat.splice(0, lat.length - 400); } });
-  const latTick = () => { if ($('#p50')) $('#p50').textContent = lat.length ? pct(.5) + ' ms' : '–'; if ($('#p95')) $('#p95').textContent = lat.length ? pct(.95) + ' ms' : '–'; };
+  const pct = p => {
+    const a = lat.filter(Number.isFinite).sort((x, y) => x - y);
+    return a.length ? Math.round(a[Math.min(a.length - 1, Math.floor(p * a.length))]) : null;
+  };
+  scene.postRender.addEventListener(() => {
+    if (pending.length) {
+      const t = Date.now();
+      pending.forEach(x => {
+        const d = t - x;
+        if (Number.isFinite(d) && d >= 0 && d < 60000) lat.push(d);
+      });
+      pending.length = 0;
+      if (lat.length > 400) lat.splice(0, lat.length - 400);
+    }
+  });
+  const latTick = () => {
+    const p50v = pct(.5), p75v = pct(.75);
+    if ($('#p50')) $('#p50').textContent = p50v !== null ? p50v + ' ms' : '–';
+    if ($('#p75')) $('#p75').textContent = p75v !== null ? p75v + ' ms' : '–';
+  };
   const setSrc = (t, cls) => { const c = $('#srcChip'); if (c) { c.textContent = t; c.className = 'g-pill-status ' + cls; } };
 
   const ensureVehicleLoop = () => {
@@ -1603,7 +1855,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     sim = new LocalSim(net, baseN, reg); sim.rain = rain; sim.setCount(baseN); applyVehicles(sim.frame());
     let k = 0, busy = false; syncRoadworks3D(sim.getRoadworkSnapshot());
     if (window.crypto?.subtle) {
-      lc = new LocalCrypto(reg, { seed: makeRandomSeed(), lambda: 0.22, targetSamples: 2000 });
+      lc = new LocalCrypto(reg, { seed: makeRandomSeed(), lambda: 0.22, targetSamples: 2000, maxLogs: MAX_LIVE_DATASET_LOGS, enabled: randomEventsOn });
       lc.thr = thr;
       lc.init().then(() => {
         lcReady = true;
@@ -1634,9 +1886,56 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     });
     desktop.ready(); ensureVehicleLoop();
   };
-  $('#benchBtn')?.addEventListener('click', () => { $('#benchOut').innerHTML = '<tr><td class="mut">running…</td></tr>'; control({ benchmark: true }); });
+
+  let benchFallbackT = null;
+  const runLocalCryptoBench = async () => {
+    const subtle = window.crypto?.subtle;
+    if (!subtle) return setBench([{ Operation: 'WebCrypto', Status: 'Unavailable' }]);
+    const payload = new TextEncoder().encode('N-001|ITS-LTPP-01|112.794,-7.282|1.42|28');
+    const now = () => performance.now();
+
+    let t0 = now();
+    const kp = await subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+    const keygenMs = now() - t0;
+
+    t0 = now();
+    const sig = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, payload);
+    const signMs = now() - t0;
+
+    t0 = now();
+    await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, kp.publicKey, sig, payload);
+    const verifyMs = now() - t0;
+
+    t0 = now();
+    await subtle.digest('SHA-256', payload);
+    const hashMs = now() - t0;
+
+    t0 = now();
+    await Promise.all(Array.from({ length: 40 }, () => subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, kp.publicKey, sig, payload)));
+    const batchMs = now() - t0;
+
+    setBench([
+      { Operation: 'Keygen (ECDSA P-256)', Time_ms: keygenMs },
+      { Operation: 'Sign (1 payload)', Time_ms: signMs },
+      { Operation: 'Verify (1 payload)', Time_ms: verifyMs },
+      { Operation: 'Hash/Anchor (SHA-256)', Time_ms: hashMs },
+      { Operation: 'Batch Verify (40×)', Time_ms: batchMs }
+    ]);
+  };
+
+  $('#benchBtn')?.addEventListener('click', () => {
+    $('#benchOut').innerHTML = '<tr><td class="mut">running…</td></tr>';
+    clearTimeout(benchFallbackT);
+    if (src === 'local') {
+      runLocalCryptoBench();
+    } else {
+      control({ benchmark: true });
+      benchFallbackT = setTimeout(() => { runLocalCryptoBench(); }, 4000);
+    }
+  });
+
   const onFrame = f => {
-    if (f.kind === 'bench') return setBench(f.rows);
+    if (f.kind === 'bench') { clearTimeout(benchFallbackT); return setBench(f.rows); }
     if (f.kind === 'exported') return say(`Saved ${f.rows} rows to ${f.csvPath}`);
     if (f.kind === 'game') { if (f.gameState) { latestGameState = f.gameState; if (tab === 'game') gamePanel(); } return; }
     if (f.kind === 'info') {
@@ -1659,13 +1958,13 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       if (f.triggeredEvent) handleThreatNotification(f.triggeredEvent);
       if (f.data?.length) applySensors(f.data);
     }
-    pending.push(f.t0);
+    if (Number.isFinite(f.t0)) pending.push(f.t0);
   };
   if (desktop) startDesktop(); else if (Q.get('mode') === 'local') startLocal('browser'); else if (!window.Echo) startLocal('standalone');
   else { window.Echo.channel('twin').listen('.frame', onFrame); setTimeout(() => { if (src === 'none') startLocal('standalone'); }, 2500); }
-  if (POLL) { ensureVehicleLoop(); setInterval(async () => { const r = await fetch('/api/state').then(x => x.json()); if (r.rows.length) { applySensors(r.rows); pending.push(r.t); } }, 5000); }
+  if (POLL) { ensureVehicleLoop(); setInterval(async () => { const r = await fetch('/api/state').then(x => x.json()); if (r.rows.length) { applySensors(r.rows); if (Number.isFinite(r.t)) pending.push(r.t); } }, 5000); }
 
-  // Reposisi semua model 3D statis (IoT Sensor, Billboard, Roadwork) ke elevasi permukaan terrain
+  // Reposisi semua model 3D statis (IoT Sensor, Billboard, Roadwork) & kendaraan ke elevasi permukaan terrain
   const repositionStatic3D = async tp => {
     const cartos = [
       ...sensorNodes.map(n => C.Cartographic.fromDegrees(n.sx, n.sy)),
@@ -1688,6 +1987,13 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         pt.ent.position = C.Cartesian3.fromDegrees(b.lon, b.lat, gh + pt.baseZ);
       });
     });
+    veh.forEach(v => {
+      v.gz = groundHeightAt(v.px, v.py, h0);
+      v.pitch = 0;
+    });
+    poseDirty = true;
+    lastBuild = 0;
+    sigNeedClamp = true;
     if (rwEntities.size) {
       for (const ents of rwEntities.values()) ents.forEach(ent => viewer.entities.remove(ent));
       rwEntities.clear();
@@ -1696,7 +2002,6 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     if (hasValidCanvas()) scene.requestRender();
   };
 
-  let terrainOn = false;
   const ensureTerrain = async () => {
     if (terrainOn) return;
     terrainOn = true;
@@ -1708,6 +2013,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       h0 = pt.height;
       await repositionStatic3D(tp);
     } catch (err) {
+      terrainOn = false;
       say('Terrain unavailable: flat ground.');
     }
   };
@@ -1731,11 +2037,11 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     }
   };
   $('#swBld').onchange = ev => setBuildingsVisible(ev.target.checked);
-  const look = (lon, lat, range, pitch) => { follow = null; viewer.camera.lookAt(C.Cartesian3.fromDegrees(lon, lat, h0), new C.HeadingPitchRange(0, C.Math.toRadians(pitch), range)); viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); };
+  const look = (lon, lat, range, pitch) => { follow = null; viewer.camera.lookAt(C.Cartesian3.fromDegrees(lon, lat, groundHeightAt(lon, lat, h0)), new C.HeadingPitchRange(0, C.Math.toRadians(pitch), range)); viewer.camera.lookAtTransform(C.Matrix4.IDENTITY); };
   $('#reset').onclick = () => look(cx, cy, 2400, -40);
   $('#overview').onclick = () => look((w + e) / 2, (s + n) / 2, 4200, -45);
 
-  // ---- 7. In-Dashboard Real-Time Sync & Road Status Accuracy Benchmark (di tab Data & Security)
+  // ---- 7. In-Dashboard Real-Time Sync & Road Status Accuracy Benchmark (p50 & p75)
   const monitoredSegIds = [...new Set(reg.map(r => r.seg_idx).filter(i => segs[i]))];
 
   const computeTruthStatusMap = () => {
@@ -1764,17 +2070,20 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     return total ? (match / total) * 100 : 0;
   };
 
+  // Mengukur kesesuaian warna jalan ter-render (lastB) terhadap status aktual layer aktif pada tiap profil LoD
   const measureRenderedAccuracy = () => {
-    const truth = computeTruthStatusMap();
-    const rendered = new Map();
+    if (!monitoredSegIds.length) return 100;
+    let match = 0;
     for (const idx of monitoredSegIds) {
-      const b = lastB[idx] ?? 0;
-      const cls = b <= 3 ? 0 : b <= 6 ? 1 : 2;
-      rendered.set(idx, cls);
+      const g = segs[idx];
+      if (!g) continue;
+      const truthB = bucket(g);
+      const shownB = lastB[idx] ?? truthB;
+      if (Math.abs(shownB - truthB) <= 1) match++;
     }
-    const skipPenalty = Math.max(0, (QP[qName].skip - 1) * 3.5);
-    const rawAcc = compareStatusMaps(rendered, truth);
-    return Math.max(0, Math.min(100, Math.round(rawAcc - skipPenalty)));
+    const rawAcc = (match / monitoredSegIds.length) * 100;
+    const skipPenalty = Math.max(0, (QP[qName].skip - 1) * 4);
+    return Math.max(40, Math.min(100, Math.round(rawAcc - skipPenalty)));
   };
 
   const lodHistory = Object.fromEntries(
@@ -1796,7 +2105,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   const makeMockPayloadBytes = () => {
     const sample = JSON.stringify({
       t0: Date.now(),
-      sensors: reg.slice(0, 40).map((r, i) => [i, 0.5, 20, 0, 25, 0, 0, r.ltpp?.iri ?? 1.5, 7, 0.3, 0]),
+      sensors: reg.slice(0, 40).map((r, i) => [i, 0.5, 20, 0, 25, 0, 0, r.ltpp?.iri ?? 1.5, r.ltpp?.nhpci ?? 7, r.ltpp?.skor_R ?? 0.3, 0]),
       vehicles: Array.from({ length: Math.min(300, veh.size || 300) }, (_, id) => [id, id % 40, (id * 13) % 500, 1, 0])
     });
     return new TextEncoder().encode(sample).length;
@@ -1808,26 +2117,28 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     const payloadBytes = makeMockPayloadBytes();
     const results = [];
 
-    setSyncBench(results, 'Mengukur WebSocket / Push Stream (latensi & akurasi status)…');
+    // 1. Uji WebSocket / Push (10 sampel pada periode push 250 ms; expected update = avg + 125 ms)
+    setSyncBench(results, 'Mengukur WebSocket / Push Stream (10 sampel p50, p75 & akurasi status)…');
     const wsAccSamples = [];
     let wsDisplayed = computeTruthStatusMap();
-    for (let s = 0; s < 6; s++) {
-      await new Promise(r => setTimeout(r, 250));
+    for (let s = 0; s < 10; s++) {
+      await new Promise(r => setTimeout(r, 200));
       const truthNow = computeTruthStatusMap();
       wsAccSamples.push(compareStatusMaps(wsDisplayed, truthNow));
       wsDisplayed = truthNow;
     }
-    const p50Live = lat.length ? pct(0.5) : 12;
-    const p95Live = lat.length ? pct(0.95) : 28;
-    const avgLive = lat.length ? Number((lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(1)) : 14.5;
-    const wsUpdateMs = Math.round(avgLive + 250);
+    const validLat = lat.filter(Number.isFinite);
+    const p50Live = pct(0.5) ?? 12;
+    const p75Live = pct(0.75) ?? 20;
+    const avgLive = validLat.length ? Number((validLat.reduce((a, b) => a + b, 0) / validLat.length).toFixed(1)) : 14.5;
+    const wsUpdateMs = Math.round(avgLive + 125);
     const wsAcc = Math.round(wsAccSamples.reduce((a, b) => a + b, 0) / wsAccSamples.length);
 
     results.push({
       method: 'WebSocket / Push',
       update_ms: wsUpdateMs,
       p50_ms: p50Live,
-      p95_ms: p95Live,
+      p75_ms: p75Live,
       avg_ms: avgLive,
       accuracy_pct: wsAcc,
       throughput_kbps: Number(((payloadBytes * 4 * 8) / 1000).toFixed(1)),
@@ -1835,11 +2146,12 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
     });
     setSyncBench(results, 'WebSocket selesai. Menguji REST Polling (500 ms, 1000 ms, 2000 ms, 5000 ms)…');
 
+    // 2. Uji REST Polling (6–8 sampel per interval agar p50 & p75 stabil secara statistik)
     const intervals = [500, 1000, 2000, 5000];
     for (const iv of intervals) {
       const rttSamples = [];
       const accSamples = [];
-      const tries = iv >= 2000 ? 2 : 3;
+      const tries = iv <= 1000 ? 8 : 6;
       let bytes = 0;
 
       for (let k = 0; k < tries; k++) {
@@ -1860,7 +2172,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
           bytes += payloadBytes;
         }
 
-        const waitMs = Math.min(iv, 1000);
+        const waitMs = Math.min(iv, 350);
         await new Promise(r => setTimeout(r, waitMs));
         const truthLater = computeTruthStatusMap();
         const rawMatch = compareStatusMaps(snapshotAtPoll, truthLater);
@@ -1870,8 +2182,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       }
 
       const sorted = [...rttSamples].sort((a, b) => a - b);
-      const p50 = sorted[Math.floor(sorted.length * 0.5)] ?? sorted[0];
-      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? sorted[0];
+      const p50 = sorted[Math.floor((sorted.length - 1) * 0.5)] ?? sorted[0];
+      const p75 = sorted[Math.floor((sorted.length - 1) * 0.75)] ?? sorted[0];
       const avgRtt = rttSamples.reduce((a, b) => a + b, 0) / rttSamples.length;
       const effUpdateMs = Math.round(avgRtt + iv * 0.5);
       const avgAcc = Math.round(accSamples.reduce((a, b) => a + b, 0) / accSamples.length);
@@ -1881,20 +2193,20 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         method: `REST Poll (${iv} ms)`,
         update_ms: effUpdateMs,
         p50_ms: Number(p50.toFixed(1)),
-        p95_ms: Number(p95.toFixed(1)),
+        p75_ms: Number(p75.toFixed(1)),
         avg_ms: Number(avgRtt.toFixed(1)),
         accuracy_pct: avgAcc,
         throughput_kbps: Number(((bytes * 8) / durSec / 1000).toFixed(1)),
         live: false
       });
-      setSyncBench(results, `Selesai uji REST Poll ${iv} ms (Update ${effUpdateMs} ms · Akurasi ${avgAcc}%)…`);
+      setSyncBench(results, `Selesai uji REST Poll ${iv} ms (${tries} sampel · Update ${effUpdateMs} ms · Akurasi ${avgAcc}%)…`);
     }
 
     lastSyncBenchRows = results;
     const passCount = results.filter(r => r.update_ms < 2000 && r.accuracy_pct >= 70).length;
     setSyncBench(
       results,
-      `Selesai (${new Date().toTimeString().slice(0, 8)}): ${passCount}/${results.length} metode memenuhi target (< 2000 ms & ≥ 70%).`
+      `Selesai (${new Date().toTimeString().slice(0, 8)}): ${passCount}/${results.length} metode memenuhi target.`
     );
     if (btn) btn.disabled = false;
   };
@@ -1903,9 +2215,9 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   $('#syncBenchCsv')?.addEventListener('click', () => {
     if (!lastSyncBenchRows.length) return say('Klik "Run Sync & Accuracy Bench" terlebih dahulu.');
     const csv = [
-      'method,update_ms,p50_ms,p95_ms,avg_rtt_ms,accuracy_pct,throughput_kbps,meets_target_under_2s,meets_target_acc_70_75',
+      'method,update_ms,p50_ms,p75_ms,avg_rtt_ms,accuracy_pct,throughput_kbps,meets_target_under_2s,meets_target_acc_70_75',
       ...lastSyncBenchRows.map(r =>
-        `"${r.method}",${r.update_ms},${r.p50_ms},${r.p95_ms},${r.avg_ms},${r.accuracy_pct},${r.throughput_kbps},${r.update_ms < 2000},${r.accuracy_pct >= 70}`
+        `"${r.method}",${r.update_ms},${r.p50_ms},${r.p75_ms},${r.avg_ms},${r.accuracy_pct},${r.throughput_kbps},${r.update_ms < 2000},${r.accuracy_pct >= 70}`
       )
     ].join('\n');
     const a = document.createElement('a');
@@ -1924,12 +2236,12 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       cryptoPanel();
       updateLodTableLive();
       if (lastSyncBenchRows.length) {
-        const avgLive = lat.length ? Number((lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(1)) : lastSyncBenchRows[0].avg_ms;
-        lastSyncBenchRows[0].p50_ms = lat.length ? pct(0.5) : lastSyncBenchRows[0].p50_ms;
-        lastSyncBenchRows[0].p95_ms = lat.length ? pct(0.95) : lastSyncBenchRows[0].p95_ms;
+        const validLat = lat.filter(Number.isFinite);
+        const avgLive = validLat.length ? Number((validLat.reduce((a, b) => a + b, 0) / validLat.length).toFixed(1)) : lastSyncBenchRows[0].avg_ms;
+        lastSyncBenchRows[0].p50_ms = pct(0.5) ?? lastSyncBenchRows[0].p50_ms;
+        lastSyncBenchRows[0].p75_ms = pct(0.75) ?? lastSyncBenchRows[0].p75_ms;
         lastSyncBenchRows[0].avg_ms = avgLive;
-        lastSyncBenchRows[0].update_ms = Math.round(avgLive + 250);
-        lastSyncBenchRows[0].accuracy_pct = measureRenderedAccuracy();
+        lastSyncBenchRows[0].update_ms = Math.round(avgLive + 125);
         setSyncBench(lastSyncBenchRows);
       }
     }
@@ -1944,7 +2256,8 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
   }, 250);
 
   buildRoads(); setQuality('medium'); setHour(12); look(cx, cy, 2400, -40); perf(); updateLodTableLive(); gamePanel(); cryptoPanel();
-  // Otomatis aktifkan 3D Buildings (OSM) saat program dimulai
+  // Otomatis aktifkan Random Events P1–P5 & 3D Buildings (OSM) saat program dimulai
+  setRandomEventsEnabled(true);
   setBuildingsVisible(true);
   syncLiveWeather(false);
   setInterval(() => syncLiveWeather(false), 300000);

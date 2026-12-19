@@ -1,18 +1,17 @@
 /**
  * shared/attack_orchestrator.js
- * Stochastic Random Event Generator (P1 - P6) & Serious Game State Tracker
- * - Default random attack OFF saat aplikasi desktop baru dibuka (enabled = false)
+ * Stochastic Random Event Generator (P1 - P5) & Serious Game State Tracker
+ * - Default random attack ON saat aplikasi desktop baru dibuka (enabled = true)
  * - Seed skenario otomatis diacak saat inisialisasi & reset (tanpa input manual)
- * - Sinkronisasi penuh property event (sensorIdx/sensor_idx, code/type, name/label)
+ * - Mendukung ekspor CSV dengan nominal baris pilihan user (limit)
  */
 
 export const ATTACK_DEFS = {
-  P1: { code: 'P1', name: 'Edited after signing', expectedStatus: 2, weight: 0.22 },
-  P2: { code: 'P2', name: 'Cloned sensor, wrong place', expectedStatus: 4, weight: 0.20 },
-  P3: { code: 'P3', name: 'Unregistered identity', expectedStatus: 1, weight: 0.16 },
-  P4: { code: 'P4', name: 'Replayed message', expectedStatus: 3, weight: 0.16 },
-  P5: { code: 'P5', name: 'Wrong segment id', expectedStatus: 5, weight: 0.14 },
-  P6: { code: 'P6', name: 'Stolen key (known limit)', expectedStatus: 0, weight: 0.12 },
+  P1: { code: 'P1', name: 'Edited after signing', expectedStatus: 2, weight: 0.24 },
+  P2: { code: 'P2', name: 'Cloned sensor, wrong place', expectedStatus: 4, weight: 0.22 },
+  P3: { code: 'P3', name: 'Unregistered identity', expectedStatus: 1, weight: 0.20 },
+  P4: { code: 'P4', name: 'Replayed message', expectedStatus: 3, weight: 0.18 },
+  P5: { code: 'P5', name: 'Wrong segment id', expectedStatus: 5, weight: 0.16 },
 };
 
 function generateRandomSeed() {
@@ -40,20 +39,21 @@ export class RandomAttackOrchestrator {
     this.reg = isRegArray ? regOrOpts : null;
     const opts = isRegArray ? (maybeOpts || {}) : (regOrOpts || {});
 
-    const { seed = generateRandomSeed(), lambda = 0.22, targetSamples = 2000, enabled = false } = opts;
+    const { seed = generateRandomSeed(), lambda = 0.22, targetSamples = 2000, maxLogs = 50000, enabled = true } = opts;
 
     this.seed = seed ?? generateRandomSeed();
     this.lambda = lambda;
     this.rng = createSeededRNG(this.seed);
-    this.enabled = !!enabled; // DEFAULT OFF saat desktop baru nyala
+    this.enabled = !!enabled;
 
     this.simTime = 0;
     this.nextTriggerTime = this._sampleNext(2.0);
-    this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0, P6: 0 };
+    this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 };
     this.eventSeq = 0;
 
     // State Serious Game
     this.targetSamples = targetSamples;
+    this.maxLogs = Math.max(targetSamples, maxLogs);
     this.validSamplesCollected = 0;
     this.corruptedSamplesIngested = 0;
     this.threatsMitigated = 0;
@@ -79,7 +79,7 @@ export class RandomAttackOrchestrator {
     this.rng = createSeededRNG(this.seed);
     this.simTime = 0;
     this.nextTriggerTime = this._sampleNext(1.5);
-    this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0, P6: 0 };
+    this.cooldownUntil = { P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 };
     this.eventSeq = 0;
     this.validSamplesCollected = 0;
     this.corruptedSamplesIngested = 0;
@@ -111,7 +111,6 @@ export class RandomAttackOrchestrator {
     if (!this.enabled || !list || !list.length) return null;
     this.simTime += dt;
 
-    // Bersihkan alert lama (> 15 detik) & activeThreats kedaluwarsa
     this.activeAlerts = this.activeAlerts.filter(a => this.simTime - a.time < 15);
     const now = Date.now();
     for (const [k, v] of this.activeThreats.entries()) {
@@ -195,24 +194,25 @@ export class RandomAttackOrchestrator {
       }
     }
 
-    if (this.datasetLogs.length < this.targetSamples) {
-      this.datasetLogs.push({
-        sim_time: +this.simTime.toFixed(2),
-        sensor_id: regRec?.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
-        segment_id: regRec?.seg ?? '',
-        vibration_g: v,
-        volume: vol,
-        speed_kmh: spd,
-        iri,
-        nhpci,
-        skor_R: skorR,
-        is_roadwork: isRw,
-        dist_offset_m: dist,
-        ground_truth: groundTruth,
-        crypto_status_code: statusCode,
-        verify_ms: +Number(verifyLatencyMs || 0).toFixed(4),
-      });
+    if (this.datasetLogs.length >= this.maxLogs) {
+      this.datasetLogs.shift();
     }
+    this.datasetLogs.push({
+      sim_time: +this.simTime.toFixed(2),
+      sensor_id: regRec?.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
+      segment_id: regRec?.seg ?? '',
+      vibration_g: v,
+      volume: vol,
+      speed_kmh: spd,
+      iri,
+      nhpci,
+      skor_R: skorR,
+      is_roadwork: isRw,
+      dist_offset_m: dist,
+      ground_truth: groundTruth,
+      crypto_status_code: statusCode,
+      verify_ms: +Number(verifyLatencyMs || 0).toFixed(4),
+    });
   }
 
   recordBatch(rows, vms = 0) {
@@ -227,16 +227,14 @@ export class RandomAttackOrchestrator {
   }
 
   getGameState() {
-    const progressPct = Math.min(100, +((this.validSamplesCollected / Math.max(1, this.targetSamples)) * 100).toFixed(1));
     const integrityPct = this.integrityScore;
 
     return {
       enabled: this.enabled,
       seed: this.seed,
       validSamples: this.validSamplesCollected,
-      collectedSamples: this.validSamplesCollected,
+      collectedSamples: this.datasetLogs.length,
       targetSamples: this.targetSamples,
-      progressPct,
       integrityPct,
       integrityScore: integrityPct,
       corruptedSamples: this.corruptedSamplesIngested,
@@ -248,10 +246,12 @@ export class RandomAttackOrchestrator {
     };
   }
 
-  exportDatasetCSV() {
+  exportDatasetCSV(limit = 0) {
     if (!this.datasetLogs.length) return '';
-    const headers = Object.keys(this.datasetLogs[0]);
-    const lines = this.datasetLogs.map(r => headers.map(h => JSON.stringify(r[h] ?? '')).join(','));
+    const n = Number(limit);
+    const rows = (Number.isFinite(n) && n > 0) ? this.datasetLogs.slice(-n) : this.datasetLogs;
+    const headers = Object.keys(rows[0]);
+    const lines = rows.map(r => headers.map(h => JSON.stringify(r[h] ?? '')).join(','));
     return [headers.join(','), ...lines].join('\n');
   }
 }

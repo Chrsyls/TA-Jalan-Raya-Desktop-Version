@@ -1,8 +1,7 @@
 // scripts/fetch-its-roads.mjs
-// Mapping ulang jaringan jalan dalam kampus ITS Surabaya:
-// - Koridor penuh Jalan Raya ITS, Bundaran ITS, Bundaran Timur, Jalan Teknik Kelautan, & jalan dalam ITS utuh tersambung
-// - Memangkas dead-end stub ke utara di koridor Jl. Raya ITS / Bundaran ITS
-// - Menghapus jalan permukiman luar kampus & jembatan/seberang selatan Jl. Arief Rahman Hakim
+// Mapping ulang jaringan jalan dalam kampus ITS Surabaya +
+// Tata ulang persebaran 40 Sensor LTPP dengan variasi lengkap (iri, nhpci, skor_R, peringkat, kondisi_01, tata_guna_lahan),
+// 12 Billboard (status sewa, harga, revenue, crypto-ready), & 5 Zona Roadwork
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +95,106 @@ function offsetPoint(lon, lat, headingDeg, sideOffsetM) {
   const dLat = dNorth / 110574;
   const dLon = dEast / (111320 * Math.cos((lat * Math.PI) / 180));
   return [Number((lon + dLon).toFixed(6)), Number((lat + dLat).toFixed(6))];
+}
+
+// Hash deterministik (0..1) agar profil LTPP variatif namun konsisten tiap kali generate
+function detRand01(seed) {
+  let h = Math.imul((seed + 1) >>> 0, 2654435761) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+// Tentukan tata guna lahan realistis berdasarkan posisi & nama jalan kampus ITS
+function inferLandUse(seg, idx) {
+  const nm = String(seg.name || '').toLowerCase();
+  if (/mesin|industri|elektro|kimia|kelautan|hidrodinamika|komputer|material|kapal/.test(nm)) return 'industri';
+  if (/bundaran|danau|lansekap|robotika|taman|stadion|rektorat/.test(nm)) return 'rekreasi';
+  if (/perumdos|permukiman|arsitektur|sipil|lingkungan|ilmu/.test(nm)) return 'permukiman';
+  const zones = ['permukiman', 'industri', 'rekreasi', 'pertanian'];
+  return zones[idx % zones.length];
+}
+
+function speedLimitForHighway(hw) {
+  if (hw === 'primary' || hw === 'primary_link') return 50;
+  if (hw === 'secondary' || hw === 'secondary_link') return 40;
+  if (hw === 'tertiary' || hw === 'tertiary_link') return 35;
+  return 25;
+}
+
+// Bangun 40 profil LTPP yang realistis (Baik, Sedang, Rusak Ringan, Rusak Berat) + ranking 1..40
+function buildLtppSensors(chosenSensorSegs) {
+  // Sebaran 40 segmen: 10 Baik, 12 Sedang, 10 Rusak Ringan, 8 Rusak Berat (diacak deterministik)
+  const bands = [
+    ...Array(10).fill([0.85, 1.45]),
+    ...Array(12).fill([1.50, 2.15]),
+    ...Array(10).fill([2.22, 2.95]),
+    ...Array(8).fill([3.05, 3.65])
+  ];
+
+  // Shuffle deterministik pada urutan band agar sebaran kondisi merata di seluruh kampus
+  for (let i = bands.length - 1; i > 0; i--) {
+    const j = Math.floor(detRand01(i * 31 + 17) * (i + 1));
+    [bands[i], bands[j]] = [bands[j], bands[i]];
+  }
+
+  const hwFactor = { primary: 1.0, secondary: 0.85, tertiary: 0.72, unclassified: 0.58, residential: 0.52, living_street: 0.45 };
+
+  const rawSensors = chosenSensorSegs.map((seg, i) => {
+    const [lo, hi] = bands[i % bands.length];
+    const r1 = detRand01(i * 97 + seg.id * 13 + 5);
+    const r2 = detRand01(i * 53 + seg.id * 29 + 11);
+
+    const iri = Number((lo + (hi - lo) * r1).toFixed(2));
+    const iriNorm = Math.max(0, Math.min(1, (iri - 0.7) / 3.0));
+
+    const pci = Math.round(Math.max(25, Math.min(96, 98 - iriNorm * 68 + (r2 - 0.5) * 6)));
+    const nhpci = Math.max(2, Math.min(10, Math.round(10 - iriNorm * 7.5 + (r2 - 0.5) * 0.8)));
+    const rutting_mm = Number((1.6 + iriNorm * 11.8 + r2 * 1.4).toFixed(1));
+    const kondisi_01 = iri < 1.5 ? 'Baik' : iri < 2.2 ? 'Sedang' : iri < 3.0 ? 'Rusak Ringan' : 'Rusak Berat';
+    const tata_guna_lahan = inferLandUse(seg, i);
+    const batas_kecepatan_kmh = speedLimitForHighway(seg.hw);
+
+    const roadWeight = hwFactor[seg.hw] ?? 0.58;
+    const rutNorm = Math.min(1, rutting_mm / 15);
+    const nhpciRisk = (10 - nhpci) / 8;
+    const skor_R = Number(
+      Math.max(0.08, Math.min(0.98, 0.48 * iriNorm + 0.24 * nhpciRisk + 0.16 * rutNorm + 0.12 * roadWeight)).toFixed(3)
+    );
+
+    return {
+      i,
+      sid: `N-${String(i + 1).padStart(3, '0')}`,
+      ltpp_id: `ITS-LTPP-${String(i + 1).padStart(2, '0')}`,
+      seg: seg.name,
+      seg_idx: seg.id,
+      lon: seg.lon,
+      lat: seg.lat,
+      heading: seg.heading,
+      r: 35,
+      ltpp: {
+        iri,
+        pci,
+        rutting_mm,
+        nhpci,
+        kondisi_01,
+        skor_R,
+        peringkat: 0,
+        tata_guna_lahan,
+        batas_kecepatan_kmh
+      }
+    };
+  });
+
+  // Urutkan peringkat 1..40 berdasarkan skor_R tertinggi (prioritas perbaikan tertinggi = Rank #1)
+  const order = rawSensors
+    .map((s, idx) => ({ idx, skor: s.ltpp.skor_R, iri: s.ltpp.iri }))
+    .sort((a, b) => (b.skor - a.skor) || (b.iri - a.iri));
+  order.forEach((item, rankIdx) => {
+    rawSensors[item.idx].ltpp.peringkat = rankIdx + 1;
+  });
+
+  return rawSensors;
 }
 
 // Bangun garis batas selatan tepat sepanjang sisi selatan Jalan Arief Rahman Hakim dari data OSM
@@ -406,7 +505,6 @@ function stitchNearbyDeadEnds(rawPacked, rawMeta, nodeCoords, getHwIdx, getNmIdx
   for (const [u, posU] of allNodes) {
     const degU = adj.get(u)?.size || 0;
     if (degU !== 1) continue;
-    // Jangan sambung ujung di tepi selatan (ARH) atau tepi utara (Jl. Raya ITS)
     if (arhLatAt && posU.lat < arhLatAt(posU.lon) + 0.00012) continue;
     if (northLatAt && posU.lon >= 112.7902 && posU.lat > northLatAt(posU.lon) - 0.00005) continue;
 
@@ -674,7 +772,6 @@ async function main() {
 
       const midPt = pts[Math.floor(pts.length / 2)];
 
-      // Pastikan tidak ada jembatan/cabang non-ARH yang menjorok ke selatan dari garis Jl. Arief Rahman Hakim
       if (!isArhWay) {
         const arhLatMid = arhLatAt(midPt[0]);
         if (midPt[1] < arhLatMid - 0.000015) continue;
@@ -682,7 +779,6 @@ async function main() {
         if (minLatChunk < arhLatMid - 0.000045) continue;
       }
 
-      // Pastikan tidak ada cabang non-Jl. Raya ITS yang menjorok ke utara dari tepi utara Jl. Raya ITS
       if (!isRayaItsWay && !isRoundabout && midPt[0] >= 112.7902) {
         const northLatMid = northLatAt(midPt[0]);
         const maxLatChunk = Math.max(...pts.map(p => p[1]));
@@ -701,7 +797,7 @@ async function main() {
       const len10 = Math.max(5, Math.round(lengthM * 10));
       const from = getNodeId(pts[0][0], pts[0][1]);
       const to = getNodeId(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-      const iri10 = Math.round((1.1 + (rawPacked.length % 7) * 0.18) * 10);
+      const iri10 = Math.round((0.9 + detRand01(rawPacked.length * 19 + 3) * 2.4) * 10);
 
       const xy = [];
       let prevX = 0;
@@ -742,23 +838,16 @@ async function main() {
 
   const prioritized = [...metaSegments].sort((a, b) => b.length - a.length);
 
-  // 1. 40 Sensor LTPP dengan jarak minimum 110 meter (anti-dempet)
+  // 1. 40 Sensor LTPP dengan jarak minimum 110 meter + atribut LTPP lengkap (iri, nhpci, skor_R, peringkat, kondisi_01, tata_guna_lahan)
   const chosenSensorSegs = selectEvenlySpaced(prioritized, 40, 110);
-  const sensors = chosenSensorSegs.map((seg, i) => ({
-    i,
-    sid: `N-${String(i + 1).padStart(3, '0')}`,
-    ltpp_id: `ITS-LTPP-${String(i + 1).padStart(2, '0')}`,
-    seg: seg.name,
-    seg_idx: seg.id,
-    lon: seg.lon,
-    lat: seg.lat,
-    heading: seg.heading,
-    ltpp: {
-      iri: Number((1.1 + (i % 7) * 0.18).toFixed(2)),
-      pci: Math.max(55, 92 - (i % 6) * 5),
-      rutting_mm: Number((2.1 + (i % 5) * 0.7).toFixed(1))
+  const sensors = buildLtppSensors(chosenSensorSegs);
+
+  // Sinkronkan nilai IRI segmen di segments.min.json dengan nilai LTPP sensor
+  for (const s of sensors) {
+    if (packedSegments[s.seg_idx]) {
+      packedSegments[s.seg_idx][7] = Math.round(s.ltpp.iri * 10);
     }
-  }));
+  }
 
   // 2. 12 Billboard dengan status sewa, harga, revenue, dan kesiapan pembayaran Crypto
   const sensorSegIds = new Set(chosenSensorSegs.map(s => s.id));
@@ -809,9 +898,12 @@ async function main() {
     };
   });
 
-  // 3. 5 Zona Roadwork
-  const roadworkCandidates = chosenSensorSegs.filter(s => s.length >= 40 && !s.isBridge);
-  const chosenRoadworks = selectEvenlySpaced(roadworkCandidates, 5, 160, chosenBillboards);
+  // 3. 5 Zona Roadwork diprioritaskan pada segmen dengan peringkat kerusakan tertinggi
+  const worstSensors = [...sensors]
+    .sort((a, b) => a.ltpp.peringkat - b.ltpp.peringkat)
+    .map(s => metaSegments[s.seg_idx])
+    .filter(seg => seg && seg.length >= 40 && !seg.isBridge);
+  const chosenRoadworks = selectEvenlySpaced(worstSensors, 5, 160, chosenBillboards);
   const roadworkTypes = [
     'Patching Aspal',
     'Perbaikan Drainase',
@@ -841,11 +933,16 @@ async function main() {
   fs.writeFileSync(path.join(DATA_DIR, 'billboards.json'), JSON.stringify(billboards, null, 2), 'utf8');
   fs.writeFileSync(path.join(DATA_DIR, 'roadworks.json'), JSON.stringify(roadworks, null, 2), 'utf8');
 
+  const iriMin = Math.min(...sensors.map(s => s.ltpp.iri));
+  const iriMax = Math.max(...sensors.map(s => s.ltpp.iri));
+  const rMin = Math.min(...sensors.map(s => s.ltpp.skor_R));
+  const rMax = Math.max(...sensors.map(s => s.ltpp.skor_R));
+
   console.log('Berhasil memperbarui data Digital Twin ITS:');
   console.log(`- ${packedSegments.length} segmen jalan terhubung (${bridgeCount} jembatan, ${stitchedCount} celah disambung, ${pruned} stub utara dipangkas, ${dropped} fragmen terputus dibuang) -> data/segments.min.json`);
-  console.log(`- ${sensors.length} sensor LTPP -> data/sensors.json`);
+  console.log(`- ${sensors.length} sensor LTPP (IRI ${iriMin}–${iriMax}, skor_R ${rMin}–${rMax}, Rank #1–#${sensors.length}) -> data/sensors.json`);
   console.log(`- ${billboards.length} billboard -> data/billboards.json`);
-  console.log(`- ${roadworks.length} zona roadwork -> data/roadworks.json`);
+  console.log(`- ${roadworks.length} zona roadwork (prioritas peringkat teratas) -> data/roadworks.json`);
 }
 
 main().catch(err => {

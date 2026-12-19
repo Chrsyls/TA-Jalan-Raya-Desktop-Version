@@ -32,6 +32,7 @@ export function mountUI() {
     .gmap-drawer .sec { margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid #e8eaed; }
     .gmap-drawer .sec:last-child { border:none; margin:0; padding:0; }
     .gmap-drawer label { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#3c4043; margin:6px 0; }
+    .gmap-drawer select { border:1px solid #dadce0; border-radius:8px; padding:4px 8px; font-size:12px; background:#fff; color:#202124; cursor:pointer; }
     .row-btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
     .row-btns button, .acts button { background:#f1f3f4; border:none; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:500; color:#3c4043; cursor:pointer; }
     .row-btns button:hover, .acts button:hover { background:#e8eaed; }
@@ -42,7 +43,7 @@ export function mountUI() {
     .kv span { color:#5f6368; }
     .kv b { color:#202124; text-align:right; font-weight:500; }
 
-    /* IoT Unit Arrow Slide Navigator */
+    /* IoT Unit & Threshold Arrow Slide Navigator */
     .iot-nav-wrap { display:flex; justify-content:space-between; align-items:center; margin:8px 0 6px; gap:8px; }
     .iot-nav-wrap .lbl { font-size:12px; color:#3c4043; font-weight:500; }
     .iot-nav { display:flex; align-items:center; gap:4px; background:#f1f3f4; border-radius:10px; padding:2px; }
@@ -52,7 +53,7 @@ export function mountUI() {
     .iot-cur:hover { background:#e8eaed; }
     .iot-cur b { color:#1a73e8; font-weight:700; }
 
-    /* Subjudul & Grid Tombol Attack P1-P6 */
+    /* Subjudul & Grid Tombol Attack P1-P5 */
     .atk-sub { margin:10px 0 6px; font-size:11px; font-weight:700; color:#3c4043; display:flex; justify-content:space-between; align-items:center; }
     .atk-sub small { font-weight:400; color:#5f6368; }
     .atk-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:6px; }
@@ -60,6 +61,7 @@ export function mountUI() {
     .atk-grid button:hover { background:#fce8e6; border-color:#f6aea9; }
     .atk-grid button b { font-size:11px; color:#c5221f; }
     .atk-grid button span { font-size:10px; color:#3c4043; line-height:1.25; }
+    .rand-atk-row { margin-top:10px !important; padding-top:8px; border-top:1px dashed #e8eaed; }
 
     /* Weather Card */
     .wx-box { background:#f8f9fa; border:1px solid #e8eaed; border-radius:10px; padding:8px 10px; margin:6px 0; }
@@ -69,10 +71,6 @@ export function mountUI() {
 
     /* Helper Hint Box */
     .hint-box { background:#f8f9fa; border:1px solid #e8eaed; border-radius:8px; padding:6px 8px; margin:4px 0 6px; font-size:11px; color:#5f6368; line-height:1.35; }
-
-    /* Progress Bar */
-    .pbar { height:6px; background:#e8eaed; border-radius:4px; overflow:hidden; margin:6px 0 8px; }
-    .pbar i { display:block; height:100%; background:#1a73e8; width:0%; transition:width .25s ease; }
 
     /* Info Card (GMap Selected Place Card) */
     #card { pointer-events:auto; position:absolute; top:68px; right:16px; width:300px; background:#fff; border-radius:16px; box-shadow:0 4px 16px rgba(60,64,67,.28); overflow:hidden; }
@@ -137,7 +135,6 @@ export function mountUI() {
     .btag.pass { background:#e6f4ea; color:#137333; }
     .btag.warn { background:#fef7e0; color:#b06000; }
     .btag.fail { background:#fce8e6; color:#c5221f; }
-    .target-note { background:#f8f9fa; border:1px solid #e8eaed; border-radius:8px; padding:6px 8px; margin-top:6px; font-size:11px; color:#3c4043; }
   `;
   document.head.appendChild(style);
 
@@ -167,8 +164,7 @@ export function mountUI() {
           <h4>Dataset &amp; Validation</h4>
           <div id="gameHud" class="small">
             <div class="kv"><span>Integrity</span><b id="ghIntegrity">100%</b></div>
-            <div class="kv"><span>Dataset</span><b id="ghDataset">0% (0/2000)</b></div>
-            <div class="pbar"><i id="ghPbar" style="width:0%"></i></div>
+            <div class="kv"><span>Dataset Terkumpul</span><b id="ghDataset">0 rows</b></div>
           </div>
           <div class="iot-nav-wrap">
             <span class="lbl">IoT Unit</span>
@@ -180,10 +176,20 @@ export function mountUI() {
               <button id="btnIotNext" class="iot-arr" title="IoT Unit berikutnya">▶</button>
             </div>
           </div>
-          <label>Random Events P1–P6 <input id="swRandAtk" type="checkbox"></label>
+          <label>
+            <span>Nominal Export (Rows)</span>
+            <select id="exportLimit">
+              <option value="100">100 rows</option>
+              <option value="500">500 rows</option>
+              <option value="1000">1.000 rows</option>
+              <option value="2000" selected>2.000 rows</option>
+              <option value="5000">5.000 rows</option>
+              <option value="10000">10.000 rows</option>
+              <option value="0">Semua</option>
+            </select>
+          </label>
           <div class="row-btns">
-            <button id="btnIsolateTarget">Isolate IoT Unit</button>
-            <button id="btnExportDataset">Export CSV</button>
+            <button id="btnExportDataset" class="primary">Export CSV</button>
             <button id="btnResetMission">Reset</button>
           </div>
           <ul id="sgAlerts" style="margin-top:6px;"></ul>
@@ -195,12 +201,17 @@ export function mountUI() {
             <div class="kv"><span>IoT Unit</span><b id="chTarget">N-001</b></div>
             <div class="kv"><span>Accepted</span><b id="chAcc">0</b></div>
             <div class="kv"><span>Rejected</span><b id="chRej">0</b></div>
-            <div class="kv"><span>Threshold</span><b id="chThr">25 m</b></div>
           </div>
-          <label>Threshold (m)</label>
-          <input id="thr" type="range" min="5" max="80" value="25" style="width:100%;">
+          <div class="iot-nav-wrap">
+            <span class="lbl">Threshold (m)</span>
+            <div class="iot-nav">
+              <button id="btnThrPrev" class="iot-arr" title="Kurangi threshold 5 m">◀</button>
+              <span class="iot-cur" style="cursor:default;"><b id="thrVal">25 m</b></span>
+              <button id="btnThrNext" class="iot-arr" title="Tambah threshold 5 m">▶</button>
+            </div>
+          </div>
           <div class="atk-sub">
-            <span>Manual Attack Simulation (P1–P6)</span>
+            <span>Manual Attack Simulation (P1–P5)</span>
             <small>Klik untuk uji IoT Unit aktif</small>
           </div>
           <div class="atk-grid" id="catk">
@@ -209,31 +220,32 @@ export function mountUI() {
             <button data-atk="P3" title="P3: Identitas/kunci sensor tidak terdaftar"><b>P3</b><span>Unregistered identity</span></button>
             <button data-atk="P4" title="P4: Pengiriman ulang paket lama (replay)"><b>P4</b><span>Replayed message</span></button>
             <button data-atk="P5" title="P5: ID segmen jalan tidak cocok"><b>P5</b><span>Wrong segment ID</span></button>
-            <button data-atk="P6" title="P6: Kunci dicuri (batas deteksi kriptospasial)"><b>P6</b><span>Stolen key (known limit)</span></button>
           </div>
+          <label class="rand-atk-row">
+            <span><b>Random Events P1–P5</b></span>
+            <input id="swRandAtk" type="checkbox" checked>
+          </label>
         </div>
 
         <div class="sec">
           <h4>Sync &amp; Road Status Accuracy Bench</h4>
-          <div class="target-note">
-            Sasaran awal: <b>Update &lt; 2000 ms</b> (&lt; 2 dtk) · <b>Akurasi 70%–75%+</b>
-          </div>
           <div class="row-btns">
             <button id="syncBenchBtn" class="primary">Run Sync &amp; Accuracy Bench</button>
             <button id="syncBenchCsv">Export CSV</button>
           </div>
-          <div id="syncBenchStatus" class="small mut" style="margin-top:4px;">Klik untuk menguji WebSocket vs REST Polling dan ketepatan status jalan.</div>
+          <div id="syncBenchStatus" class="small mut" style="margin-top:4px;">Klik untuk menguji WebSocket vs REST Polling (p50 &amp; p75) dan ketepatan status jalan.</div>
           <table class="btbl" id="syncBenchOut">
             <thead>
               <tr>
                 <th>Metode</th>
                 <th class="num">Update</th>
-                <th class="num">p95</th>
-                <th class="num">Akurasi</th>
+                <th class="num">p50</th>
+                <th class="num">p75</th>
+                <th class="num">Acc</th>
                 <th class="num">Status</th>
               </tr>
             </thead>
-            <tbody><tr><td colspan="5" class="mut">Belum ada data uji</td></tr></tbody>
+            <tbody><tr><td colspan="6" class="mut">Belum ada data uji</td></tr></tbody>
           </table>
           <table class="btbl" id="lodBenchOut" style="margin-top:8px;">
             <thead><tr><th>LoD</th><th class="num">FPS</th><th class="num">GLB/Box</th><th class="num">Mode</th><th class="num">Acc</th></tr></thead>
@@ -243,7 +255,7 @@ export function mountUI() {
       </div>
 
       <div data-pane="traffic" hidden>
-        <h3>Traffic & Dynamic Weather</h3>
+        <h3>Traffic &amp; Dynamic Weather</h3>
         <div class="sec">
           <label><b>Live Weather (ITS Surabaya)</b> <input id="swLiveWeather" type="checkbox" checked></label>
           <div id="weatherHud" class="wx-box small mut">Mengambil data cuaca nyata (Open-Meteo)…</div>
@@ -260,9 +272,9 @@ export function mountUI() {
           <div id="lgt" class="small mut" style="margin-top:4px;"></div>
         </div>
         <div class="sec">
-          <label>Vehicles: <b id="nvehv">300</b></label>
+          <label>Vehicles (Manual Override): <b id="nvehv">300</b></label>
           <input id="nveh" type="range" min="50" max="1000" value="300" style="width:100%;">
-          <label>Daily profile <input id="swProfile" type="checkbox"></label>
+          <label><span>Daily profile <small class="mut">(Auto Sensor &amp; Time)</small></span> <input id="swProfile" type="checkbox" checked></label>
           <label>Simulation Speed</label>
           <div class="row-btns">
             <button data-spd="0">Pause</button>
@@ -380,7 +392,7 @@ export function mountUI() {
       <span id="clockChip">12:00</span> ·
       <span id="spdChip">1×</span> ·
       <span id="fpsChip">–</span>
-      <span id="p50" hidden></span><span id="p95" hidden></span>
+      <span id="p50" hidden></span><span id="p75" hidden></span>
     </div>
 
     <div class="gmap-fabs">
@@ -483,7 +495,7 @@ export function setWeatherHud(w) {
 
 export function setCrypto({ acc, rej, target, thr }) {
   const tSid = target && target !== '-' ? target : _lastTargetSid;
-  const elT = $('#chTarget'), elA = $('#chAcc'), elR = $('#chRej'), elTh = $('#chThr');
+  const elT = $('#chTarget'), elA = $('#chAcc'), elR = $('#chRej'), elTh = $('#thrVal');
   if (elT && elT.textContent !== tSid) elT.textContent = tSid;
   if (elA && elA.textContent !== String(acc)) elA.textContent = String(acc);
   if (elR && elR.textContent !== String(rej)) elR.textContent = String(rej);
@@ -498,19 +510,15 @@ export function setGameHud(s) {
     s.samples ?? s.collected ?? s.collectedSamples ?? s.validSamples ??
     s.datasetCount ?? s.totalSamples ?? s.logged ?? s.count ?? s.total ?? s.done ?? s.rows ?? s.records ?? 0
   );
-  const target = Number(s.target ?? s.targetSamples ?? s.maxSamples ?? s.goal ?? 2000) || 2000;
-  const collected = rawCollected > 0 ? rawCollected : Math.min(target, _liveTotalPackets);
-  const pct = target > 0 ? Math.min(100, Math.round((collected / target) * 100)) : 0;
+  const collected = rawCollected > 0 ? rawCollected : _liveTotalPackets;
   const integrity = s.integrity ?? s.integrityPct ?? 100;
 
-  const elInt = $('#ghIntegrity'), elDs = $('#ghDataset'), elBar = $('#ghPbar'), elUnit = $('#iotUnitVal');
+  const elInt = $('#ghIntegrity'), elDs = $('#ghDataset'), elUnit = $('#iotUnitVal');
   const intTxt = `${integrity}%`;
-  const dsTxt = `${pct}% (${collected}/${target})`;
-  const barW = `${pct}%`;
+  const dsTxt = `${collected} rows`;
 
   if (elInt && elInt.textContent !== intTxt) elInt.textContent = intTxt;
   if (elDs && elDs.textContent !== dsTxt) elDs.textContent = dsTxt;
-  if (elBar && elBar.style.width !== barW) elBar.style.width = barW;
   if (elUnit && elUnit.textContent !== _lastTargetSid) elUnit.textContent = _lastTargetSid;
 }
 
@@ -524,17 +532,40 @@ export function setHardware(info) {
 
 export function setBench(rows) {
   const el = $('#benchOut'); if (!el) return;
+  const list = Array.isArray(rows)
+    ? rows
+    : (rows && typeof rows === 'object' ? Object.entries(rows).map(([k, v]) => ({ Operation: k, Time_ms: v })) : []);
+  if (!list.length) {
+    el.innerHTML = '<tr><td class="mut">No benchmark data</td></tr>';
+    return;
+  }
+
+  const fmtCell = (key, v) => {
+    if (v === null || v === undefined || v === '') return '–';
+    if (typeof v === 'number') {
+      const k = String(key).toLowerCase();
+      if (Number.isInteger(v) && !/(ms|time|lat|avg|p50|p75|p95|dur|wall|verify|sign)/.test(k)) return String(v);
+      return v < 10 ? v.toFixed(3) : v.toFixed(2);
+    }
+    return String(v);
+  };
+
+  if (typeof list[0] === 'object' && list[0] !== null && !Array.isArray(list[0])) {
+    const keys = Object.keys(list[0]);
+    const prettyKey = k => k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    const thead = `<thead><tr>${keys.map((k, idx) => `<th class="${idx > 0 ? 'num' : ''}">${prettyKey(k)}</th>`).join('')}</tr></thead>`;
+    const tbody = `<tbody>${list.map(r =>
+      `<tr>${keys.map((k, idx) => `<td class="${idx > 0 ? 'num' : ''}">${idx > 0 ? `<b>${fmtCell(k, r[k])}</b>` : fmtCell(k, r[k])}</td>`).join('')}</tr>`
+    ).join('')}</tbody>`;
+    el.innerHTML = thead + tbody;
+    return;
+  }
+
   const defaultLabels = ['Keygen', 'Sign', 'Verify', 'Hash/Anchor', 'Batch Verify'];
-  const list = Array.isArray(rows) ? rows : (rows && typeof rows === 'object' ? Object.entries(rows).map(([k, v]) => ({ name: k, ms: v })) : []);
-  if (!list.length) { el.innerHTML = '<tr><td class="mut">No benchmark data</td></tr>'; return; }
   el.innerHTML = list.map((r, i) => {
-    let label = defaultLabels[i] ?? `Step ${i + 1}`, val = '–';
-    if (Array.isArray(r)) { label = r[0] ?? label; val = r[1] ?? '–'; }
-    else if (r && typeof r === 'object') {
-      label = r.name ?? r.op ?? r.label ?? r.task ?? r.test ?? r.step ?? label;
-      val = r.ms ?? r.avg ?? r.p50 ?? r.time ?? r.duration ?? r.total ?? r.value ?? '–';
-    } else if (typeof r === 'number' || typeof r === 'string') val = r;
-    const formatted = typeof val === 'number' ? `${val.toFixed(2)} ms` : (String(val).includes('ms') ? val : `${val} ms`);
+    const label = Array.isArray(r) ? (r[0] ?? defaultLabels[i] ?? `Step ${i + 1}`) : (defaultLabels[i] ?? `Step ${i + 1}`);
+    const val = Array.isArray(r) ? r[1] : r;
+    const formatted = typeof val === 'number' ? `${val.toFixed(2)} ms` : String(val ?? '–');
     return `<tr><td>${label}</td><td class="num"><b>${formatted}</b></td></tr>`;
   }).join('');
 }
@@ -544,15 +575,16 @@ export function setSyncBench(syncRows, statusText = '') {
   const tbody = $('#syncBenchOut tbody'); if (!tbody || !Array.isArray(syncRows)) return;
   if (!syncRows.length) return;
   tbody.innerHTML = syncRows.map(r => {
-    const updOk = r.update_ms < 2000;
-    const accOk = r.accuracy_pct >= 70;
+    const updOk = Number.isFinite(r.update_ms) && r.update_ms < 2000;
+    const accOk = Number.isFinite(r.accuracy_pct) && r.accuracy_pct >= 70;
     const cls = updOk && accOk ? 'pass' : (updOk || accOk ? 'warn' : 'fail');
     const tag = updOk && accOk ? (r.accuracy_pct > 75 ? 'EXCEED' : 'TARGET') : (updOk ? 'LOW ACC' : 'SLOW');
     return `<tr class="${r.live ? 'active' : ''}">
       <td>${r.method}</td>
-      <td class="num">${r.update_ms} ms</td>
-      <td class="num">${r.p95_ms} ms</td>
-      <td class="num">${r.accuracy_pct}%</td>
+      <td class="num">${Number.isFinite(r.update_ms) ? `${r.update_ms} ms` : '–'}</td>
+      <td class="num">${Number.isFinite(r.p50_ms) ? `${r.p50_ms} ms` : '–'}</td>
+      <td class="num">${Number.isFinite(r.p75_ms) ? `${r.p75_ms} ms` : '–'}</td>
+      <td class="num">${Number.isFinite(r.accuracy_pct) ? `${r.accuracy_pct}%` : '–'}</td>
       <td class="num"><span class="btag ${cls}">${tag}</span></td>
     </tr>`;
   }).join('');
