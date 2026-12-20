@@ -1,15 +1,18 @@
-# Road Twin — Digital Twin Jalan Raya
+# Road Twin — Digital Twin, Agentic AI Bridge, dan Blockchain
 
-Road Twin adalah aplikasi desktop berbasis Electron untuk menampilkan jaringan jalan ITS dalam peta 3D dan menjalankan simulasi lalu lintas serta sensor jalan. Proyek ini juga menyediakan prototipe tokenisasi segmen jalan dan pencatatan hash dataset ke smart contract pada blockchain lokal Ganache.
+Road Twin adalah proyek kolaboratif untuk memantau dan mensimulasikan infrastruktur jalan ITS. Aplikasi desktop Electron dan CesiumJS menampilkan jaringan jalan dalam peta 3D, menjalankan simulasi lalu lintas dan sensor, serta menyediakan jalur integrasi agen. Lapisan blockchain menokenisasi identitas segmen jalan dan mencatat bukti integritas dataset pada Ganache lokal.
 
 ## Gambaran singkat
 
 - **Digital Twin:** visualisasi jaringan jalan 3D dengan CesiumJS, kendaraan, kondisi jalan, dan objek infrastruktur.
 - **Simulasi IoT:** 40 sensor virtual menghasilkan telemetri jalan. Pesan sensor ditandatangani dan diperiksa menggunakan Ed25519; tersedia skenario uji P1–P6.
+- **Jalur Agentic AI:** HTTP bridge lokal menyediakan observasi simulasi dan menerima aksi dari agen eksternal. Repository ini menyediakan bridge-nya, bukan runtime/model LLM.
 - **Tokenisasi dan integritas dataset:** segmen jalan dapat diberi identitas ERC-721. Kontrak registry mencatat hash SHA-256 dataset untuk setiap segmen dan batch.
 - **Penyimpanan hibrida:** CSV dan manifest JSON disimpan sebagai berkas lokal (*off-chain*); blockchain menyimpan hash dan bukti transaksi, bukan isi berkas.
 
-Data jalan di proyek ini merupakan data studi kasus dan telemetri sensor yang dihasilkan simulator, bukan layanan pemantauan sensor lapangan secara langsung. Verifikasi dataset blockchain saat ini dijalankan melalui skrip terminal. Integrasi analisis Agentic AI merupakan pengembangan terpisah dan tidak menjadi bagian dari alur verifikasi yang diuji di aplikasi ini.
+Alur ringkas: Digital Twin menghasilkan observasi simulasi dan ekspor dataset; agen eksternal dapat membaca observasi serta mengirim aksi melalui HTTP bridge; ekspor CSV kemudian di-hash per segmen dan dicatat pada kontrak. Verifikasi integritas blockchain saat ini dijalankan melalui skrip terminal, bukan otomatis oleh agen.
+
+Data jalan merupakan data studi kasus, sedangkan telemetri berasal dari simulator—bukan pengukuran sensor lapangan langsung.
 
 ## Prasyarat
 
@@ -22,14 +25,14 @@ Data jalan di proyek ini merupakan data studi kasus dan telemetri sensor yang di
 Clone repository, lalu jalankan perintah berikut dari folder proyek:
 
 ```powershell
-git clone https://github.com/USERNAME/Road-Digital-Twin.git
-cd Road-Digital-Twin
+git clone https://github.com/Chrsyls/TA-Jalan-Raya-Desktop-Version.git
+cd TA-Jalan-Raya-Desktop-Version
 npm.cmd install
 npm.cmd run setup
 npm.cmd start
 ```
 
-Ganti `USERNAME` dengan username pemilik repository. Jika repository bersifat privat, akun GitHub teman harus sudah diberi akses sebagai collaborator sebelum ia dapat melakukan clone.
+Jika repository bersifat privat, akun GitHub teman harus sudah diberi akses sebagai collaborator sebelum ia dapat melakukan clone.
 
 `npm run setup` menyalin pustaka Cesium dari `node_modules` ke folder renderer dan membangun antarmuka. `npm start` membangun ulang antarmuka lalu membuka aplikasi desktop.
 
@@ -40,6 +43,31 @@ Untuk menjalankan aplikasi tanpa batas FPS bawaan:
 ```powershell
 npm.cmd run start:uncapped
 ```
+
+## Integrasi Agentic AI
+
+Saat aplikasi berjalan, mesin simulasi menyediakan HTTP bridge lokal di `http://127.0.0.1:8787`. Bridge ini ditujukan untuk agen eksternal yang perlu membaca keadaan simulasi atau mengirim aksi. Endpoint yang tersedia:
+
+| Metode dan endpoint | Kegunaan |
+|---|---|
+| `GET /api/env/observe` | Membaca observasi simulasi terkini |
+| `POST /api/env/act` | Mengirim aksi seperti `ISOLATE_SENSOR`, `RESTORE_SENSOR`, `TRIGGER_ROADWORK`, `SET_THRESHOLD`, atau `SET_DATASET_CAP` |
+| `POST /api/env/reset` | Memulai ulang misi simulasi |
+| `POST /api/env/export` | Mengekspor dataset simulasi |
+
+Contoh membaca observasi dan mengirim aksi melalui PowerShell:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8787/api/env/observe
+
+$body = @{ action = "ISOLATE_SENSOR"; sensor_id = "N-001" } | ConvertTo-Json
+Invoke-RestMethod -Method Post `
+  -Uri http://127.0.0.1:8787/api/env/act `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+Bridge hanya terikat ke `127.0.0.1` dan aktif ketika proses simulasi berjalan. Runtime agen atau model LLM dapat dijalankan terpisah dan berkomunikasi dengan endpoint ini.
 
 ### Peta dan token Cesium
 
