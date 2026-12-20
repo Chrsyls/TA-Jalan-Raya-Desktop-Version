@@ -5,6 +5,8 @@ import { app, BrowserWindow, protocol, net, utilityProcess, MessageChannelMain, 
 import path from 'node:path'; import os from 'node:os'; import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerTileProxy } from './tiles.mjs';
+import Web3 from 'web3';
+import { anchorDatasetEntries } from './shared/ganache-export.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const unpacked = p => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);   // scripts and the page are unpacked from the asar in installed builds
@@ -75,6 +77,46 @@ ipcMain.handle('set-carto-key', (e, key) => {
   if (key && !/^[^\s"'<>]{6,256}$/.test(key)) return { ok: false, error: 'That does not look like a CARTO key (no spaces or quotes, at least 6 characters).' };
   cartoKey = key; fs.mkdirSync(path.dirname(settingsFile), { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify({ ...readSettings(), cartoKey: key }, null, 2), { mode: 0o600 });
   return { ok: true, hasCartoKey: !!cartoKey };
+});
+ipcMain.handle('anchor-dataset', async (_event, entries) => {
+  const web3 = new Web3(new Web3.providers.HttpProvider('http://127.0.0.1:7545', { timeout: 10000 }));
+  try {
+    const networkId = String(await web3.eth.net.getId());
+    const chainId = Number(await web3.eth.getChainId());
+    if (networkId !== '5777' || chainId !== 1337) {
+      throw new Error(`Unexpected Ganache network (network ID ${networkId}, chain ID ${chainId})`);
+    }
+
+    const artifactPath = name => path.join(app.getAppPath(), 'build', 'contracts', `${name}.json`);
+    const assetArtifact = JSON.parse(fs.readFileSync(artifactPath('RoadAssetToken'), 'utf8'));
+    const registryArtifact = JSON.parse(fs.readFileSync(artifactPath('DatasetIntegrityRegistry'), 'utf8'));
+    const assetAddress = assetArtifact.networks?.[networkId]?.address;
+    const registryAddress = registryArtifact.networks?.[networkId]?.address;
+    if (!assetAddress || !registryAddress) {
+      throw new Error('Ganache contracts are not deployed; run npm run contract:deploy first');
+    }
+    const [assetCode, registryCode] = await Promise.all([
+      web3.eth.getCode(assetAddress),
+      web3.eth.getCode(registryAddress)
+    ]);
+    if (assetCode === '0x' || registryCode === '0x') {
+      throw new Error('Deployed contract code is missing from Ganache; run npm run contract:deploy');
+    }
+
+    const asset = new web3.eth.Contract(assetArtifact.abi, assetAddress);
+    const registry = new web3.eth.Contract(registryArtifact.abi, registryAddress);
+    const result = await anchorDatasetEntries(web3, asset, registry, entries);
+    return {
+      ...result,
+      network_id: networkId,
+      chain_id: chainId,
+      road_asset_contract: assetAddress,
+      dataset_integrity_registry: registryAddress
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Ganache anchoring failed: ${message}`);
+  }
 });
 ipcMain.handle('sys-info', async () => {
   const cpus = os.cpus(); let gpu = null; try { gpu = (await app.getGPUInfo('basic'))?.auxAttributes?.glRenderer ?? null; } catch (e) { /* not available */ }

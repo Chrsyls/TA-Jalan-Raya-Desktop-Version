@@ -189,7 +189,7 @@ export function mountUI() {
             </select>
           </label>
           <div class="row-btns">
-            <button id="btnExportDataset" class="primary">Export CSV</button>
+            <button id="btnExportDataset" class="primary">Export CSV + Manifest</button>
             <button id="btnResetMission">Reset</button>
           </div>
           <ul id="sgAlerts" style="margin-top:6px;"></ul>

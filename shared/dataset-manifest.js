@@ -86,3 +86,18 @@ export async function buildSegmentManifest(rows, datasetFile) {
     segments
   };
 }
+
+export async function createDatasetExport(csv, datasetFile) {
+  if (!/\.csv$/i.test(datasetFile)) {
+    throw new Error('Dataset filename must end with .csv');
+  }
+
+  const rows = parseDatasetCsv(csv);
+  const manifest = await buildSegmentManifest(rows, datasetFile);
+  return {
+    rowCount: rows.length,
+    csvFileName: datasetFile,
+    manifestFileName: datasetFile.replace(/\.csv$/i, '.manifest.json'),
+    manifest
+  };
+}

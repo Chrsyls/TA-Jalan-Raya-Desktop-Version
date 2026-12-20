@@ -3,6 +3,7 @@ import { LocalSim } from './localsim';
 import { decodeSegments, Net } from './net';
 import { mountUI, $, kv, setKpi, setCrypto, setGameHud, setHardware, setBench, setSyncBench, setLodBench, setWeatherHud, showThreatPopup, setIoTUnitNav } from './ui';
 import { LocalCrypto, CODES } from './cryptospatial';
+import { createDatasetExport } from './dataset-manifest';
 
 const C = Cesium, Q = new URLSearchParams(location.search), POLL = Q.get('mode') === 'poll', ACC = '#1a73e8';
 const WIDTH = { primary: 16, primary_link: 10, secondary: 14, tertiary: 12, residential: 8, unclassified: 8, living_street: 6, tertiary_link: 8, secondary_link: 8, service: 7, road: 8 };
@@ -626,6 +627,7 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
         sensor_id: r.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
         ltpp_id: r.ltpp_id ?? '',
         segment_id: r.seg ?? '',
+        segment_asset_id: r.seg ?? '',
         vibration_g: effVib,
         volume: effVol,
         detected_vehicles: detNow,
@@ -1057,27 +1059,54 @@ function makeBillboardCanvas(landUse, variant, ltppId, isAvailable = false) {
       say(ev.target.checked ? 'Random Events P1–P5 diaktifkan' : 'Random Events P1–P5 dimatikan');
     };
   }
-  if ($('#btnExportDataset')) $('#btnExportDataset').onclick = () => {
+  if ($('#btnExportDataset')) $('#btnExportDataset').onclick = async () => {
     const limit = Number($('#exportLimit')?.value ?? 0);
+    let csv;
+    let rowCount;
     if (lc?.orchestrator) {
-      const csv = lc.orchestrator.exportDatasetCSV(limit);
+      csv = lc.orchestrator.exportDatasetCSV(limit);
       if (!csv) return say('Belum ada data sensor yang terkumpul.');
-      const rowCount = csv.split('\n').length - 1;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-      a.download = `ltpp-dataset-${rowCount}rows-${Date.now()}.csv`;
-      a.click();
-      pushEvent('ok', `Exported ${rowCount} labeled sensor rows to CSV`);
-      say(`Berhasil export ${rowCount} baris dataset CSV`);
+      rowCount = csv.split('\n').length - 1;
     } else {
-      const { csv, count } = exportLiveDatasetCSV(limit);
+      const liveExport = exportLiveDatasetCSV(limit);
+      csv = liveExport.csv;
       if (!csv) return say('Belum ada data sensor yang terkumpul.');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-      a.download = `ltpp-dataset-${count}rows-${Date.now()}.csv`;
-      a.click();
-      pushEvent('ok', `Exported ${count} labeled sensor rows to CSV`);
-      say(`Berhasil export ${count} baris dataset CSV`);
+      rowCount = liveExport.count;
+    }
+
+    try {
+      const csvFileName = `ltpp-dataset-${rowCount}rows-${Date.now()}.csv`;
+      const datasetExport = await createDatasetExport(csv, csvFileName);
+      let manifest = datasetExport.manifest;
+      if (desktop) {
+        if (typeof desktop.anchorDataset !== 'function') {
+          throw new Error('Blockchain export is unavailable; restart the updated desktop app');
+        }
+        const anchoring = await desktop.anchorDataset(manifest.segments);
+        manifest = { ...manifest, ...anchoring, anchoring_status: 'anchored' };
+      } else {
+        manifest = { ...manifest, anchoring_status: 'not_anchored' };
+      }
+
+      const download = (content, filename, type) => {
+        const url = URL.createObjectURL(new Blob([content], { type }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      download(csv, datasetExport.csvFileName, 'text/csv;charset=utf-8');
+      download(JSON.stringify(manifest, null, 2), datasetExport.manifestFileName, 'application/json;charset=utf-8');
+      pushEvent('ok', `Exported ${datasetExport.rowCount} labeled sensor rows with manifest`);
+      say(desktop
+        ? `Berhasil export ${datasetExport.rowCount} baris; hash tercatat di Ganache blok ${manifest.block_number}`
+        : `Berhasil export ${datasetExport.rowCount} baris CSV dan manifest lokal (belum di-anchor ke Ganache)`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('Dataset export failed:', error);
+      say(`Gagal export dataset${desktop ? ' ke Ganache' : ''}: ${message}`);
     }
   };
   if ($('#btnResetMission')) $('#btnResetMission').onclick = () => {

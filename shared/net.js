@@ -3,12 +3,19 @@ const SPEED = { primary: 40, primary_link: 30, secondary: 35, secondary_link: 28
 const MAJOR = new Set(['primary', 'secondary', 'tertiary']);
 export const dist = (a, b) => Math.hypot((a[0] - b[0]) * 111320 * Math.cos((a[1] + b[1]) * Math.PI / 360), (a[1] - b[1]) * 110574);
 
+export function segmentAssetId(segmentIndex) {
+  if (!Number.isSafeInteger(segmentIndex) || segmentIndex < 0) {
+    throw new RangeError('Segment index must be a non-negative safe integer');
+  }
+  return `S-${String(segmentIndex + 1).padStart(4, '0')}`;
+}
+
 export function decodeSegments(j) {
   return j.s.map((r, idx) => {
     const [hi, ni, len10, lanes, ow, from, to, iri10, ...xy] = r, c = []; let x = 0, y = 0;
     for (let k = 0; k < xy.length; k += 2) { x += xy[k]; y += xy[k + 1]; c.push([x / j.q, y / j.q]); }
     const hw = j.hw[hi];
-    return { id: 'S-' + String(idx + 1).padStart(4, '0'), idx, name: j.nm[ni], hw, len: len10 / 10, lanes, ow, from, to, sp: SPEED[hw], iri: iri10 / 10, c };
+    return { id: segmentAssetId(idx), idx, name: j.nm[ni], hw, len: len10 / 10, lanes, ow, from, to, sp: SPEED[hw], iri: iri10 / 10, c };
   });
 }
 

@@ -1,3 +1,5 @@
+import { segmentAssetId } from './net.js';
+
 /**
  * shared/attack_orchestrator.js
  * Stochastic Random Event Generator (P1 - P5) & Serious Game State Tracker
@@ -201,6 +203,9 @@ export class RandomAttackOrchestrator {
       sim_time: +this.simTime.toFixed(2),
       sensor_id: regRec?.sid ?? `N-${String(i + 1).padStart(3, '0')}`,
       segment_id: regRec?.seg ?? '',
+      segment_asset_id: Number.isSafeInteger(regRec?.seg_idx) && regRec.seg_idx >= 0
+        ? segmentAssetId(regRec.seg_idx)
+        : '',
       vibration_g: v,
       volume: vol,
       speed_kmh: spd,

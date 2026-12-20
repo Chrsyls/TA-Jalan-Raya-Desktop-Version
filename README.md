@@ -44,6 +44,11 @@ npm run test:tiles     # tile proxy and CARTO key handling in the real app, agai
 npm run smoke          # launches the real app without a GPU and checks the whole pipeline (needs a display, e.g. xvfb-run)
 ```
 
+## Dataset export
+In the desktop app's dataset collection panel, click **Export CSV + Manifest** to tokenize any missing road assets and record each segment's SHA-256 hash in Ganache, then download the matching CSV and `.manifest.json`.
+The manifest includes the transaction/block details, asset token IDs, batch IDs, and row counts needed by `npm run contract:verify-manifest`. Keep the CSV and manifest together.
+Ganache must be running on `127.0.0.1:7545` with the project contracts deployed first. Web/local mode can create a manifest but does not anchor hashes on-chain.
+
 ## Layout
 `main.mjs` Electron main · `tiles.mjs` map tile proxy and cache · `preload.cjs` sandboxed bridge · `sim/` engine, thread pool, worker · `shared/` viewer code (same files as the web build) ·
 `renderer/` page and bundle · `data/` roads and sensor registry · `private/keys.json` sensor keys (never served to the page) · `models/` your GLB vehicles.

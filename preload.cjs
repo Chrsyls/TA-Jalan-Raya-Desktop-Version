@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('twinDesktop', {
   isDesktop: true,
   config: ipcRenderer.sendSync('get-config'),                // { hasCartoKey, settingsPath }: whether a CARTO key is set, never the key
   setCartoKey: k => ipcRenderer.invoke('set-carto-key', k),
+  anchorDataset: entries => ipcRenderer.invoke('anchor-dataset', entries),
   ready: () => ipcRenderer.send('renderer-ready'),         // the page is listening: send the port now
   sysInfo: () => ipcRenderer.invoke('sys-info'),
   onTilesBlocked: cb => ipcRenderer.on('tiles-blocked', (e, host) => cb(host)),   // a tile server keeps refusing the app
