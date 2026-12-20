@@ -44,10 +44,44 @@ npm run test:tiles     # tile proxy and CARTO key handling in the real app, agai
 npm run smoke          # launches the real app without a GPU and checks the whole pipeline (needs a display, e.g. xvfb-run)
 ```
 
-## Dataset export
-In the desktop app's dataset collection panel, click **Export CSV + Manifest** to tokenize any missing road assets and record each segment's SHA-256 hash in Ganache, then download the matching CSV and `.manifest.json`.
-The manifest includes the transaction/block details, asset token IDs, batch IDs, and row counts needed by `npm run contract:verify-manifest`. Keep the CSV and manifest together.
-Ganache must be running on `127.0.0.1:7545` with the project contracts deployed first. Web/local mode can create a manifest but does not anchor hashes on-chain.
+## Dataset hashing and Ganache
+
+The desktop export anchors dataset integrity using two local Ethereum contracts on Ganache:
+
+- `RoadAssetToken` gives each road segment a unique ERC-721 token ID. It identifies the road asset; it does not store the CSV.
+- `DatasetIntegrityRegistry` stores each segment's SHA-256 hash under that token ID and an incrementing batch ID. Each export increments the batch ID for every included segment, preserving its previous hash history.
+
+The CSV and `.manifest.json` are downloaded locally; neither file is uploaded to the blockchain. The manifest is a local verification index containing segment hashes, token and batch IDs, and transaction/block receipts. Verification recomputes the hashes from the CSV and checks the relevant manifest values, transaction receipts/events, and stored hashes on-chain. The complete JSON manifest (including informational metadata such as `created_at`) is not itself stored or hashed on-chain.
+
+### Start Ganache and deploy the contracts
+
+1. Start a Ganache workspace and configure its JSON-RPC endpoint as `127.0.0.1:7545`, network ID `5777`, and chain ID `1337`. These values must match the project configuration.
+2. From the project folder, compile and deploy:
+
+   ```bash
+   npm run contract:compile
+   npm run contract:deploy
+   ```
+
+   On a fresh Ganache workspace, deployment creates the road-asset and integrity-registry contracts and tokenizes the road segments referenced by sensors. Keep the same Ganache workspace running; resetting it clears its chain data and requires redeployment.
+
+### Export and verify
+
+1. With Ganache running and the contracts deployed, start the **desktop** app with `npm start`.
+2. In the dataset collection panel, click **Export CSV + Manifest**. The app tokenizes any missing road assets, records the segment hashes in Ganache, and then downloads the matching CSV and `.manifest.json`. The tokenization transactions and hash-recording transaction advance the Ganache chain.
+3. Keep the two downloaded files together. In PowerShell, set the paths to the actual downloaded filenames and run the verifier:
+
+   ```powershell
+   $downloadFolder = Join-Path $env:USERPROFILE 'Downloads'
+   $csv = 'ltpp-dataset-80rows-<timestamp>.csv' # replace with the exact downloaded filename
+   $env:ROADTWIN_DATASET_FILE = Join-Path $downloadFolder $csv
+   $env:ROADTWIN_MANIFEST_FILE = Join-Path $downloadFolder ($csv -replace '\.csv$', '.manifest.json')
+   npm.cmd run contract:verify-manifest
+   ```
+
+   Change `$downloadFolder` if the files were saved elsewhere. The verifier needs both real files and access to the same running Ganache workspace used for export; a placeholder path or an old, unanchored manifest will fail verification. A successful result reports `"matches": true`.
+
+Web/local mode can generate a local manifest, but it does not submit hashes to Ganache; use the desktop app for blockchain-anchored exports.
 
 ## Layout
 `main.mjs` Electron main · `tiles.mjs` map tile proxy and cache · `preload.cjs` sandboxed bridge · `sim/` engine, thread pool, worker · `shared/` viewer code (same files as the web build) ·
