@@ -1,0 +1,5 @@
+method,samples,p50_ms,p95_ms,avg_ms,throughput_kbps
+"WebSocket/Push Stream (250 ms tick)",16,1,4,1.1,202.1
+"REST Polling (500 ms)",8,21,33.31,19.91,101
+"REST Polling (1000 ms)",4,38,40,36.25,50.5
+"REST Polling (5000 ms)",2,42,42,37.5,19.4

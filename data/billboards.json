@@ -1,0 +1,302 @@
+[
+  {
+    "id": "BB-01",
+    "seg_idx": 65,
+    "seg": "Jalan Teknik Kelautan",
+    "lon": 112.799498,
+    "lat": -7.28713,
+    "heading": 25,
+    "side_offset_m": 6.5,
+    "label": "ITS SMART CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "ITS SMART CAMPUS",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 2,
+      "total_revenue_idr": 5000000,
+      "total_revenue_usdc": 312.5,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-02",
+    "seg_idx": 83,
+    "seg": "Jalan Raya ITS",
+    "lon": 112.79023,
+    "lat": -7.276721,
+    "heading": 27.100000000000023,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-03",
+    "seg_idx": 565,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.790502,
+    "lat": -7.289194,
+    "heading": 93,
+    "side_offset_m": 6.5,
+    "label": "TELKOMSEL 5G ITS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "TELKOMSEL 5G ITS",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 4,
+      "total_revenue_idr": 16000000,
+      "total_revenue_usdc": 1000,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-04",
+    "seg_idx": 207,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.799393,
+    "lat": -7.27686,
+    "heading": 40.39999999999998,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-05",
+    "seg_idx": 646,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.793843,
+    "lat": -7.282788,
+    "heading": 225.3,
+    "side_offset_m": 6.5,
+    "label": "DIGITAL TWIN ACTIVE",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "DIGITAL TWIN ACTIVE",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 6,
+      "total_revenue_idr": 15000000,
+      "total_revenue_usdc": 937.5,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-06",
+    "seg_idx": 542,
+    "seg": "Jalan ITS (residential)",
+    "lon": 112.801054,
+    "lat": -7.282012,
+    "heading": 180.9,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-07",
+    "seg_idx": 205,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.79556,
+    "lat": -7.289986,
+    "heading": 257.5,
+    "side_offset_m": 6.5,
+    "label": "BANK JATIM DIGITAL",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "BANK JATIM DIGITAL",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 3,
+      "total_revenue_idr": 12000000,
+      "total_revenue_usdc": 750,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-08",
+    "seg_idx": 329,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.794699,
+    "lat": -7.277966,
+    "heading": 68.60000000000002,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-09",
+    "seg_idx": 409,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.797605,
+    "lat": -7.283338,
+    "heading": 141.7,
+    "side_offset_m": 6.5,
+    "label": "EV SHUTTLE CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "EV SHUTTLE CAMPUS",
+      "monthly_price_idr": 2500000,
+      "monthly_price_usdc": 156.25,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 5,
+      "total_revenue_idr": 12500000,
+      "total_revenue_usdc": 781.25,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-10",
+    "seg_idx": 18,
+    "seg": "Jalan Teknik Elektro",
+    "lon": 112.79351,
+    "lat": -7.286402,
+    "heading": 200.9,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 3250000,
+      "monthly_price_usdc": 203.13,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-11",
+    "seg_idx": 298,
+    "seg": "Jalan Teknik Mesin",
+    "lon": 112.791893,
+    "lat": -7.280094,
+    "heading": 283.1,
+    "side_offset_m": 6.5,
+    "label": "ITS SMART CAMPUS",
+    "rental": {
+      "status": "RENTED",
+      "tenant": "ITS SMART CAMPUS",
+      "monthly_price_idr": 4000000,
+      "monthly_price_usdc": 250,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 2,
+      "total_revenue_idr": 8000000,
+      "total_revenue_usdc": 500,
+      "wallet_receiver": null
+    }
+  },
+  {
+    "id": "BB-12",
+    "seg_idx": 183,
+    "seg": "Jalan Raya ITS",
+    "lon": 112.796163,
+    "lat": -7.274941,
+    "heading": 257.9,
+    "side_offset_m": -6.5,
+    "label": "AVAILABLE FOR RENT",
+    "rental": {
+      "status": "AVAILABLE",
+      "tenant": null,
+      "monthly_price_idr": 4750000,
+      "monthly_price_usdc": 296.88,
+      "accepted_crypto": [
+        "USDC",
+        "ETH",
+        "SOL"
+      ],
+      "months_active": 0,
+      "total_revenue_idr": 0,
+      "total_revenue_usdc": 0,
+      "wallet_receiver": null
+    }
+  }
+]

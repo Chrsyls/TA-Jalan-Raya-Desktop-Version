@@ -1,0 +1,62 @@
+[
+  {
+    "id": "RW-01",
+    "seg_idx": 504,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.799458,
+    "lat": -7.279826,
+    "heading": 316.4,
+    "type": "Patching Aspal",
+    "speed_limit_kmh": 15,
+    "lane_closure": 1,
+    "active": true
+  },
+  {
+    "id": "RW-02",
+    "seg_idx": 239,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.797129,
+    "lat": -7.286601,
+    "heading": 80.8,
+    "type": "Perbaikan Drainase",
+    "speed_limit_kmh": 15,
+    "lane_closure": 1,
+    "active": true
+  },
+  {
+    "id": "RW-03",
+    "seg_idx": 741,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.796006,
+    "lat": -7.281651,
+    "heading": 46.6,
+    "type": "Pengecatan Marka",
+    "speed_limit_kmh": 15,
+    "lane_closure": 1,
+    "active": true
+  },
+  {
+    "id": "RW-04",
+    "seg_idx": 170,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.79171,
+    "lat": -7.285333,
+    "heading": 183.8,
+    "type": "Pekerjaan Kabel Utilitas",
+    "speed_limit_kmh": 15,
+    "lane_closure": 1,
+    "active": true
+  },
+  {
+    "id": "RW-05",
+    "seg_idx": 194,
+    "seg": "Jalan ITS (service)",
+    "lon": 112.797317,
+    "lat": -7.288579,
+    "heading": 81.5,
+    "type": "Overlay Permukaan",
+    "speed_limit_kmh": 15,
+    "lane_closure": 1,
+    "active": true
+  }
+]
