@@ -36,7 +36,7 @@
     "truffle": "^5.11.5"
   },
   "dependencies": {
-    "web3": "^1.10.0"
+    "web3": "^1.10.4"
   },
   "build": {
     "appId": "id.ac.its.roadtwin",
